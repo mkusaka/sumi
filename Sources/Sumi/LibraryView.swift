@@ -1,3 +1,4 @@
+import SumiCore
 import SwiftUI
 import ServiceManagement
 
@@ -82,6 +83,8 @@ struct Preferences: View {
     @AppStorage("audio") private var audio = false
     @AppStorage("microphone") private var microphone = false
     @AppStorage("plain") private var plain = false
+    @AppStorage("previewCorner") private var corner = PreviewCorner.bottomLeft.rawValue
+    @AppStorage("previewDelay") private var delay = 6
     @State private var storage = false
     @State private var login = SMAppService.mainApp.status == .enabled
 
@@ -104,6 +107,21 @@ struct Preferences: View {
                 }))
                 Text("Sumi keeps originals and edits locally until you remove them. Use opaque redaction before sharing sensitive information.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            PendingRecordings(app: app)
+            Section("Preview") {
+                Picker("Position", selection: $corner) {
+                    Text("Bottom left").tag(PreviewCorner.bottomLeft.rawValue)
+                    Text("Bottom right").tag(PreviewCorner.bottomRight.rawValue)
+                    Text("Top left").tag(PreviewCorner.topLeft.rawValue)
+                    Text("Top right").tag(PreviewCorner.topRight.rawValue)
+                }
+                Picker("Dismiss after", selection: $delay) {
+                    Text("3 seconds").tag(3)
+                    Text("6 seconds").tag(6)
+                    Text("12 seconds").tag(12)
+                    Text("Never").tag(0)
+                }
             }
             Section("Shortcuts") {
                 HotkeySettings(hotkeys: app.hotkeys, action: app.performShortcut)

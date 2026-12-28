@@ -23,6 +23,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     let sharing = ShareService()
     @Published private(set) var session = CaptureSession<Clip>()
     var started: Date? { session.started }
+    @Published var unrecovered = [URL]()
     @Published var clips: [Clip] = []
     @Published var revisions: [String: Int] = [:]
     var fixture = false
@@ -59,7 +60,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         }
         Task {
             do {
-                defer { session.finish() }
+                defer { session.finish(); refreshPending() }
                 let recovered = try await library.recoverPending()
                 if !recovered.isEmpty { clips = try library.list() }
             } catch { showError(error) }
@@ -70,6 +71,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         updateStatus()
         engine.onFailure = { [weak self] error in
             self?.session.finish()
+            self?.refreshPending()
             self?.updateStatus()
             self?.showError(error)
         }
@@ -138,6 +140,11 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    private func refreshPending() {
+        unrecovered = library.pendingFolders.map { $0.appendingPathComponent("pending.mp4") }
+            .filter { (try? EntryKind.read($0)) == .file }
+    }
+
     func capture(_ mode: CaptureMode, video: Bool = false) {
         guard session.begin(video: video) else { return }
         Task {
@@ -145,6 +152,12 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             do {
                 if video {
                     let clip = try library.create(video: true)
+                    defer {
+                        if session.phase != .recording {
+                            library.discardEmpty(clip)
+                            refreshPending()
+                        }
+                    }
                     let pending = clip.folder.appendingPathComponent("pending.mp4")
                     try await engine.start(mode, url: pending, systemAudio: defaults.bool(forKey: "audio"),
                                            microphone: defaults.bool(forKey: "microphone"))
@@ -162,7 +175,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         guard let clip = session.requestStop() else { return }
         updateStatus()
         Task {
-            defer { session.finish(); updateStatus() }
+            defer { session.finish(); refreshPending(); updateStatus() }
             do {
                 try await engine.stop()
                 try FileManager.default.moveItem(at: clip.folder.appendingPathComponent("pending.mp4"), to: clip.source)
@@ -221,7 +234,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             throw error
         }
         clips.insert(clip, at: 0)
-        previews.show(file: file, screen: engine.lastScreen, edit: { self.edit(clip) },
+        previews.show(file: file, screen: engine.lastScreen, defaults: defaults, edit: { self.edit(clip) },
                       copy: { self.share(clip, copy: true) }, save: { self.share(clip, copy: false) })
     }
 
@@ -276,7 +289,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         if clip.video {
             windows.show(clip.id, "Edit Recording", 980, 670, VideoEditor(source: clip.source, edits: clip.edits, onSave: saved))
         } else {
-            windows.show(clip.id, "Edit Screenshot", 980, 670, ImageEditor(source: clip.source, edits: clip.edits, onSave: saved))
+            windows.show(clip.id, "Edit Screenshot", 980, 670, ImageEditor(source: clip.source, edits: clip.edits, onSave: saved).defaultAppStorage(defaults))
         }
     }
 }

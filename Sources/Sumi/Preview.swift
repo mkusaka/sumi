@@ -1,3 +1,4 @@
+import SumiCore
 import AppKit
 import AVFoundation
 import ImageIO
@@ -6,10 +7,12 @@ import ImageIO
 final class Previews {
     private var panels: [PreviewPanel] = []
 
-    func show(file: URL, screen: NSScreen?, edit: @escaping () -> Void,
+    func show(file: URL, screen: NSScreen?, defaults: UserDefaults, edit: @escaping () -> Void,
               copy: @escaping () -> Void, save: @escaping () -> Void) {
         guard let screen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let panel = PreviewPanel(file: file, screen: screen, edit: edit, copy: copy, save: save)
+        panel.corner = PreviewCorner(rawValue: defaults.string(forKey: "previewCorner") ?? "") ?? .bottomLeft
+        panel.delay = defaults.object(forKey: "previewDelay") as? Int ?? 6
         panel.dismiss = { [weak self, weak panel] in
             guard let self, let panel else { return }
             panel.orderOut(nil)
@@ -32,13 +35,14 @@ final class Previews {
         for (index, panel) in panels.enumerated() {
             let area = panel.targetScreen.visibleFrame
             let earlier = panels.prefix(index).filter { $0.targetScreen == panel.targetScreen }.count
-            let offset = CGFloat(earlier) * (panel.frame.height + 10)
-            panel.setFrameOrigin(NSPoint(x: area.minX + 16, y: area.minY + 16 + offset))
+            panel.setFrameOrigin(panel.corner.origin(in: area, size: panel.frame.size, index: earlier))
         }
     }
 }
 
 private final class PreviewPanel: NSPanel {
+    var corner = PreviewCorner.bottomLeft
+    var delay = 6
     let targetScreen: NSScreen
     var dismiss: () -> Void = {}
     private var countdown: Task<Void, Never>?
@@ -123,13 +127,14 @@ private final class PreviewPanel: NSPanel {
 
     func resumeCountdown() {
         countdown?.cancel()
-        guard !dragging else { return }
+        guard !dragging, delay > 0 else { return }
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains(where: { $0 == "-SumiUITest" || $0 == "-SumiDeviceTest" }) { return }
         #endif
+        let seconds = delay
         countdown = Task { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(6))
+                try await Task.sleep(for: .seconds(seconds))
                 self?.dismiss()
             } catch {}
         }

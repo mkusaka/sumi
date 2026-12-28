@@ -32,6 +32,8 @@ final class Library {
         pendingFolders = candidates
     }
 
+    func forgetPending(_ folder: URL) { pendingFolders.remove(folder) }
+
     func create(video: Bool) throws -> Clip {
         guard try EntryKind.read(root) == .directory else { throw CocoaError(.fileWriteNoPermission) }
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
