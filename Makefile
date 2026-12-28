@@ -1,5 +1,5 @@
 .PHONY: bootstrap project build test e2e format format-check lint public-check verify
-SWIFT_DIRS = Sources Tests DeviceTests
+SWIFT_DIRS = Sources Tests DeviceTests Packages/SumiCore/Sources Packages/SumiCore/Tests
 XC = xcodebuild -project Sumi.xcodeproj -scheme Sumi -destination 'platform=macOS' -derivedDataPath .build -quiet
 bootstrap:
 	brew install xcodegen swiftformat swiftlint
@@ -23,6 +23,7 @@ verify: public-check format-check lint build suites
 
 .PHONY: suites
 suites: project
+	swift test --package-path Packages/SumiCore
 	rm -rf .build/Verify.xcresult
 	$(filter-out -quiet,$(XC)) test -parallel-testing-enabled NO -resultBundlePath .build/Verify.xcresult
 	python3 Scripts/check-tests.py .build/Verify.xcresult

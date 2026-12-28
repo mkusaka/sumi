@@ -1,5 +1,5 @@
 import XCTest
-@testable import Sumi
+import SumiCore
 
 final class CaptureTests: XCTestCase {
     func testDragDirectionAndClipping() {

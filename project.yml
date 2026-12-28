@@ -1,4 +1,7 @@
 name: Sumi
+packages:
+  SumiCore:
+    path: Packages/SumiCore
 options:
   deploymentTarget:
     macOS: "15.0"
@@ -19,6 +22,8 @@ targets:
     type: application
     platform: macOS
     sources: [Sources/Sumi]
+    dependencies:
+      - package: SumiCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.Sumi
