@@ -31,8 +31,8 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         var root = URL.applicationSupportDirectory.appendingPathComponent("Sumi")
-        var testing = false
         #if DEBUG
+        var testing = false
         if let token = UserDefaults.standard.string(forKey: "SumiUITest") ?? UserDefaults.standard.string(forKey: "SumiDeviceTest"),
            let uuid = UUID(uuidString: token) {
             testing = true
@@ -46,10 +46,13 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             }
             defaults = UserDefaults(suiteName: "test." + uuid.uuidString) ?? .standard
         }
-        #endif
         if !testing && (NSClassFromString("XCTestCase") != nil ||
             ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) { return }
         NSApp.setActivationPolicy(testing ? .regular : .accessory)
+        #else
+        let testing = false
+        NSApp.setActivationPolicy(.accessory)
+        #endif
         do {
             library = try Library(root: root)
             clips = try library.list()

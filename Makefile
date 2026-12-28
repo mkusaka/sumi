@@ -34,4 +34,6 @@ e2e-device:
 
 .PHONY: benchmarks
 benchmarks: project
-	xcodebuild -project Sumi.xcodeproj -scheme SumiBenchmarks -destination 'platform=macOS' -derivedDataPath .build test -parallel-testing-enabled NO
+	rm -rf .build/Benchmarks.xcresult
+	xcodebuild -project Sumi.xcodeproj -scheme SumiBenchmarks -destination 'platform=macOS' -derivedDataPath .build test -parallel-testing-enabled NO -resultBundlePath .build/Benchmarks.xcresult
+	python3 Scripts/check-tests.py .build/Benchmarks.xcresult Benchmarks
