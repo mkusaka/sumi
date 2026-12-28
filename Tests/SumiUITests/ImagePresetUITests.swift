@@ -16,6 +16,7 @@ final class ImagePresetUITests: XCTestCase {
         func element(_ identifier: String) -> XCUIElement {
             let control = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
             XCTAssertTrue(control.waitForExistence(timeout: 10), "Missing " + identifier)
+            XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5), "Not interactive: " + identifier)
             return control
         }
         func hasShadow() -> Bool {
@@ -32,7 +33,9 @@ final class ImagePresetUITests: XCTestCase {
         let field = element("image.preset.name")
         field.click()
         field.typeText("demo")
-        element("image.preset.save").click()
+        let save = element("image.preset.save")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        save.click()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
         element("image.shadow").click()
         XCTAssertFalse(hasShadow())
@@ -42,7 +45,9 @@ final class ImagePresetUITests: XCTestCase {
         element("history-item").doubleClick()
         XCTAssertFalse(hasShadow())
         element("image.presets").click()
-        element("image.preset.apply.demo").click()
+        let apply = element("image.preset.apply.demo")
+        apply.click()
+        XCTAssertTrue(apply.waitForNonExistence(timeout: 5))
         XCTAssertTrue(hasShadow())
     }
 }

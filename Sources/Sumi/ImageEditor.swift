@@ -164,58 +164,60 @@ struct ImageEditor: View {
     }
 
     private var presetMenu: some View {
-        let saved = ImagePreset.read(presets)
-        let newEntry = ImagePreset(name: presetName, recipe: recipe)
-        return Button("Presets…") {
+        Button("Presets…") {
             presetName = ""
             showPresets = true
         }
         .accessibilityIdentifier("image.presets")
-        .popover(isPresented: $showPresets) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Frame presets").font(.headline)
-                HStack {
-                    Button("Window Default") { applyFrame(.window) }
-                    Button("No Frame") { applyFrame(ImageRecipe()) }
-                }
-                if !saved.isEmpty {
-                    ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(saved) { entry in
-                                HStack {
-                                    Button(entry.name) {
-                                        apply(entry.applying(to: recipe))
-                                        showPresets = false
-                                    }
-                                    .accessibilityIdentifier("image.preset.apply." + entry.name)
-                                    Spacer()
-                                    Button {
-                                        savePresets(saved.filter { $0.id != entry.id })
-                                    } label: { Image(systemName: "trash") }
-                                        .accessibilityLabel("Remove " + entry.name)
+        .popover(isPresented: $showPresets) { presetContents }
+    }
+
+    private var presetContents: some View {
+        let saved = ImagePreset.read(presets)
+        let newEntry = ImagePreset(name: presetName, recipe: recipe)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Frame presets").font(.headline)
+            HStack {
+                Button("Window Default") { applyFrame(.window) }
+                Button("No Frame") { applyFrame(ImageRecipe()) }
+            }
+            if !saved.isEmpty {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(saved) { entry in
+                            HStack {
+                                Button(entry.name) {
+                                    apply(entry.applying(to: recipe))
+                                    showPresets = false
                                 }
+                                .accessibilityIdentifier("image.preset.apply." + entry.name)
+                                Spacer()
+                                Button {
+                                    savePresets(saved.filter { $0.id != entry.id })
+                                } label: { Image(systemName: "trash") }
+                                    .accessibilityLabel("Remove " + entry.name)
                             }
                         }
-                    }.frame(height: min(180, CGFloat(saved.count * 36)))
-                }
-                Divider()
-                HStack {
-                    TextField("Name this frame", text: $presetName)
-                        .accessibilityIdentifier("image.preset.name")
-                    Button(saved.contains(where: { $0.id == newEntry?.id }) ? "Replace" : "Save") {
-                        guard let newEntry else { return }
-                        savePresets(saved.filter { $0.id != newEntry.id } + [newEntry])
-                        showPresets = false
                     }
-                    .disabled(newEntry == nil)
-                    .accessibilityIdentifier("image.preset.save")
-                }
-                Text("Save the background, padding, corners and shadow. Use up to 48 characters.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(height: min(180, CGFloat(saved.count * 36)))
             }
-            .padding()
-            .frame(width: 310)
+            Divider()
+            HStack {
+                TextField("Name this frame", text: $presetName)
+                    .accessibilityIdentifier("image.preset.name")
+                Button(saved.contains(where: { $0.id == newEntry?.id }) ? "Replace" : "Save") {
+                    guard let newEntry else { return }
+                    savePresets(saved.filter { $0.id != newEntry.id } + [newEntry])
+                    showPresets = false
+                }
+                .disabled(newEntry == nil)
+                .accessibilityIdentifier("image.preset.save")
+            }
+            Text("Save the background, padding, corners and shadow. Use up to 48 characters.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        .padding()
+        .frame(width: 310)
     }
 
     private func savePresets(_ entries: [ImagePreset]) {
