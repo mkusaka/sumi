@@ -51,6 +51,17 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.SumiUITests
         TEST_TARGET_NAME: Sumi
+  SumiBenchmarks:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Benchmarks]
+    dependencies:
+      - target: Sumi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.SumiBenchmarks
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Sumi.app/Contents/MacOS/Sumi"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
   Sumi:
     build:
@@ -61,3 +72,10 @@ schemes:
       targets:
         - SumiTests
         - SumiUITests
+  SumiBenchmarks:
+    build:
+      targets:
+        Sumi: all
+    test:
+      targets:
+        - SumiBenchmarks

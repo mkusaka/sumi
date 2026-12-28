@@ -29,3 +29,23 @@ jobs:
         run: make build
       - name: Run unit, integration and UI tests
         run: make suites
+  readiness:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the current macOS runner
+        run: |
+          sw_vers
+          xcodebuild -version
+          brew install xcodegen
+      - name: Validate synthetic capture, storage and product demos
+        run: make benchmarks
+      - name: Verify local DMG packaging without distribution credentials
+        if: success() || failure()
+        run: bash Scripts/package.sh --local
