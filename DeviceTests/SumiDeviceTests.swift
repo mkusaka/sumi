@@ -22,6 +22,7 @@ final class SumiDeviceTests: XCTestCase {
     private func launch(_ id: UUID) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["SUMI_TEST_LIBRARY"] = directory(id).path
         app.launchArguments = ["-SumiDeviceTest", id.uuidString, "-standard", "NO"]
         app.launch()
         XCTAssertTrue(element("settings", in: app).waitForExistence(timeout: 15))

@@ -36,7 +36,13 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
            let uuid = UUID(uuidString: token) {
             testing = true
             fixture = UserDefaults.standard.string(forKey: "SumiUITest") != nil
-            root = FileManager.default.temporaryDirectory.appendingPathComponent(uuid.uuidString)
+            // The UI runner has its own container. Use the unique directory it created for this launch.
+            if let path = ProcessInfo.processInfo.environment["SUMI_TEST_LIBRARY"],
+               URL(fileURLWithPath: path).lastPathComponent == uuid.uuidString {
+                root = URL(fileURLWithPath: path, isDirectory: true)
+            } else {
+                root = FileManager.default.temporaryDirectory.appendingPathComponent(uuid.uuidString)
+            }
             defaults = UserDefaults(suiteName: "test." + uuid.uuidString) ?? .standard
         }
         #endif

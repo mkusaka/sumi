@@ -11,6 +11,7 @@ final class VideoEditorUITests: XCTestCase {
             app.terminate()
             try? FileManager.default.removeItem(at: root)
         }
+        app.launchEnvironment["SUMI_TEST_LIBRARY"] = root.path
         app.launchArguments = ["-SumiUITest", id]
         app.launch()
         element("movie-fixture", in: app).click()
