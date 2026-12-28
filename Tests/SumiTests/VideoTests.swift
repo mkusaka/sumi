@@ -15,6 +15,7 @@ final class VideoTests: XCTestCase {
         plan.cutOut = 16
         let ranges = try plan.ranges(duration: 30)
         XCTAssertEqual(ranges.reduce(0.0) { $0 + $1.upperBound - $1.lowerBound }, 20)
+        XCTAssertEqual(plan.outputDuration, 20)
         XCTAssertEqual(plan.sourceTime(0), 2)
         XCTAssertEqual(plan.sourceTime(7), 9)
         XCTAssertEqual(plan.sourceTime(8), 16)
@@ -40,6 +41,47 @@ final class VideoTests: XCTestCase {
         XCTAssertEqual(plan.magnification(at: 1.175), 1.5, accuracy: 0.0001)
         XCTAssertEqual(plan.magnification(at: 2), 2)
         XCTAssertEqual(plan.magnification(at: 3), 1)
+    }
+
+    func testAutosaveRejectsInvalidChangesWithoutLosingSavedCut() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var plan = VideoPlan(duration: 30)
+        plan.removeMiddle = true
+        plan.caption = "Original"
+        try plan.save(to: file, duration: 30)
+        let saved = try Data(contentsOf: file)
+        plan.cutOut = plan.cutIn
+        XCTAssertThrowsError(try plan.save(to: file, duration: 30))
+        XCTAssertEqual(try Data(contentsOf: file), saved)
+        let restored = try VideoPlan.read(file, duration: 30)
+        XCTAssertEqual(restored.outputDuration, 20)
+        XCTAssertEqual(restored.caption, "Original")
+        plan = restored
+        plan.caption = "Revised"
+        try plan.save(to: file, duration: 30)
+        XCTAssertEqual(try VideoPlan.read(file, duration: 30), plan)
+    }
+
+    func testInvalidSettingsCannotBeSaved() {
+        var plan = VideoPlan(duration: 30)
+        XCTAssertThrowsError(try plan.ranges(duration: .infinity))
+        plan.zoom = .nan
+        XCTAssertThrowsError(try plan.ranges(duration: 30))
+        plan.zoom = 2
+        plan.focusY = 1.1
+        XCTAssertThrowsError(try plan.ranges(duration: 30))
+        plan.focusY = 0
+        plan.effectEnd = plan.effectStart
+        XCTAssertThrowsError(try plan.ranges(duration: 30))
+    }
+
+    func testDanglingProjectLinkDoesNotBecomeAnUneditedMovie() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try FileManager.default.createSymbolicLink(at: file, withDestinationURL: file.appendingPathExtension("missing"))
+        XCTAssertThrowsError(try VideoPlan.read(file, duration: 30))
+        XCTAssertThrowsError(try VideoPlan(duration: 30).save(to: file, duration: 30))
     }
 
     func testCanvasDimensions() {

@@ -22,7 +22,8 @@ final class VideoEditorUITests: XCTestCase {
         XCTAssertTrue(cut.wait(for: \.isHittable, toEqual: true, timeout: 10))
         cut.click()
         XCTAssertTrue(isChecked(cut))
-        element("video.save", in: app).click()
+        // A valid edit must survive termination even if Save Edits was never pressed.
+        _ = element("video.length", in: app)
         let edits = try XCTUnwrap(FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
             .first { UUID(uuidString: $0.lastPathComponent) != nil }).appendingPathComponent("project.json")
         let saved = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -38,6 +39,8 @@ final class VideoEditorUITests: XCTestCase {
         let savedCut = element("video.cut", in: app)
         XCTAssertTrue(savedCut.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         XCTAssertTrue(isChecked(savedCut))
+        element("video.save", in: app).click()
+        _ = element("video.saved", in: app)
     }
 
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
