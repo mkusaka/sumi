@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Transitions are synchronous. Acquire the next state before suspending for OS work.
