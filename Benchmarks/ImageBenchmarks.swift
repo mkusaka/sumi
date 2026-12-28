@@ -73,3 +73,34 @@ final class ImageBenchmarks: XCTestCase {
                      (milliseconds[49] + milliseconds[50]) / 2, milliseconds[94], milliseconds[99]))
     }
 }
+
+extension ImageBenchmarks {
+    func testFreshPreviewAndThumbnailReuse() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let clip = Clip(folder: folder, video: false, date: Date())
+        let bytes = try syntheticPNG(42)
+        try bytes.write(to: clip.source)
+        let loader = ThumbnailLoader()
+        var encoded = [Double](), copied = [Double](), cold = [Double](), warm = [Double]()
+        func time(_ work: () async throws -> Void) async rethrows -> Double {
+            let start = ProcessInfo.processInfo.systemUptime
+            try await work()
+            return (ProcessInfo.processInfo.systemUptime - start) * 1000
+        }
+        for _ in 0 ..< 11 {
+            encoded.append(try await time { _ = try await clip.render() })
+            copied.append(try await time { _ = try await clip.render(freshCapture: true) })
+            XCTAssertTrue(try Data(contentsOf: clip.output) == bytes)
+        }
+        try ImageRender.prepareWindow(edits: clip.edits)
+        for _ in 0 ..< 11 {
+            await loader.invalidate([folder])
+            cold.append(try await time { _ = try await loader.read(clip) })
+            warm.append(try await time { _ = try await loader.read(clip) })
+        }
+        print(String(format: "Preview median ms: encode %.3f, copy %.3f, thumbnail cold %.3f, warm %.3f",
+                     encoded.sorted()[5], copied.sorted()[5], cold.sorted()[5], warm.sorted()[5]))
+    }
+}

@@ -2,19 +2,8 @@ import AVFoundation
 import ImageIO
 import SwiftUI
 
-/// History thumbnails always use the project revision visible to the editor.
+/// LibraryView keys each row by capture and edit generation. Keep file I/O off the UI thread.
 struct ClipThumbnail: View {
-    let clip: Clip
-
-    var body: some View {
-        let revision = try? clip.edits.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-        ThumbnailView(clip: clip)
-            .id(revision)
-            .id(clip.id)
-    }
-}
-
-private struct ThumbnailView: View {
     let clip: Clip
     @State private var image: CGImage?
     @State private var duration: String?
@@ -60,22 +49,57 @@ private struct ThumbnailView: View {
 }
 
 // Serialize full-resolution redaction renders to bound peak memory during scrolling.
-private actor ThumbnailLoader {
+actor ThumbnailLoader {
     static let shared = ThumbnailLoader()
 
     static func load(_ clip: Clip) async throws -> (image: CGImage, seconds: Double?) {
         try await shared.read(clip)
     }
 
-    private func read(_ clip: Clip) async throws -> (CGImage, Double?) {
+    // Only keep reduced images in memory. Originals are immutable within a capture.
+    private final class Entry {
+        let revision: Data?
+        let result: (CGImage, Double?)
+
+        init(_ revision: Data?, _ result: (CGImage, Double?)) {
+            self.revision = revision
+            self.result = result
+        }
+    }
+
+    private let cache = NSCache<NSURL, Entry>()
+
+    init() {
+        cache.countLimit = 128
+        cache.totalCostLimit = 12 * 1024 * 1024
+    }
+
+    func invalidate(_ folders: [URL]) {
+        for folder in folders { cache.removeObject(forKey: folder as NSURL) }
+    }
+
+    func read(_ clip: Clip) async throws -> (CGImage, Double?) {
         try Task.checkCancellation()
-        let edited = FileManager.default.fileExists(atPath: clip.edits.path)
+        let revision = try clip.revision()
+        let key = clip.folder as NSURL
+        if let entry = cache.object(forKey: key), entry.revision == revision {
+            return entry.result
+        }
+        let result = try await decode(clip, revision: revision)
+        try clip.checkRevision(revision)
+        let cost = result.0.bytesPerRow * result.0.height + (revision?.count ?? 0)
+        cache.setObject(Entry(revision, result), forKey: key, cost: cost)
+        return result
+    }
+
+    private func decode(_ clip: Clip, revision: Data?) async throws -> (CGImage, Double?) {
         if clip.video {
             let asset: AVAsset
             let effects: AVVideoComposition?
-            if edited {
+            if let revision {
                 let duration = try await VideoRender.duration(clip.source)
-                let plan = try VideoPlan.read(clip.edits, duration: duration)
+                let plan = try JSONDecoder().decode(VideoPlan.self, from: revision)
+                _ = try plan.ranges(duration: duration)
                 let result = try await VideoRender.composition(source: clip.source, plan: plan)
                 asset = result.0
                 effects = result.1
@@ -91,8 +115,9 @@ private actor ThumbnailLoader {
             let (image, _) = try await generator.image(at: .zero)
             return (image, duration.seconds)
         }
-        if edited {
-            let image = try ImageRender.render(source: clip.source, edits: clip.edits)
+        if let revision {
+            let recipe = try JSONDecoder().decode(ImageRecipe.self, from: revision)
+            let image = try ImageRender.compose(ImageRender.original(clip.source), recipe: recipe)
             let scale = min(220 / CGFloat(image.width), 136 / CGFloat(image.height), 1)
             let width = max(1, Int(CGFloat(image.width) * scale))
             let height = max(1, Int(CGFloat(image.height) * scale))

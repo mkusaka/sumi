@@ -21,13 +21,21 @@ final class ClipTests: XCTestCase {
         let frame = try XCTUnwrap(context.makeImage())
         let bytes = try XCTUnwrap(NSBitmapImageRep(cgImage: frame).representation(using: .png, properties: [:]))
         try bytes.write(to: clip.source)
-        let initial = try await clip.render()
+        let initial = try await clip.render(freshCapture: true)
+        XCTAssertEqual(try Data(contentsOf: initial), bytes)
+        let loader = ThumbnailLoader()
+        let (plain, _) = try await loader.read(clip)
+        let (cached, _) = try await loader.read(clip)
+        XCTAssertTrue(plain === cached)
         XCTAssertEqual(initial, clip.output)
         let mark = ImageMark(tool: .cover, points: [
             CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.75)
         ])
         try ImageRecipe(marks: [mark]).save(clip.edits)
-        let updated = try await clip.render()
+        let (redacted, _) = try await loader.read(clip)
+        let pixel = try XCTUnwrap(NSBitmapImageRep(cgImage: redacted).colorAt(x: 80, y: 45)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(pixel.redComponent, 0, accuracy: 0.01)
+        let updated = try await clip.render(freshCapture: true)
         XCTAssertEqual(updated, clip.output)
         let result = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: updated)))
         let center = try XCTUnwrap(result.colorAt(x: 80, y: 45)?.usingColorSpace(.sRGB))
@@ -38,6 +46,10 @@ final class ClipTests: XCTestCase {
         do {
             _ = try await clip.render()
             XCTFail("Corrupt edits must never return an unredacted clip.")
+        } catch is DecodingError {}
+        do {
+            _ = try await loader.read(clip)
+            XCTFail("A cached thumbnail must not hide an invalid revision.")
         } catch is DecodingError {}
         XCTAssertEqual(try Data(contentsOf: clip.output), previousOutput)
         XCTAssertEqual(try Data(contentsOf: clip.source), bytes)

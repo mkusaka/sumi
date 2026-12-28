@@ -231,7 +231,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         try library.index(clip)
         let file: URL
         do {
-            file = try await clip.render()
+            file = try await clip.render(freshCapture: true)
         } catch {
             clips = try library.list()
             throw error
@@ -269,6 +269,10 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             return
         }
         previews.hideAll()
+        defer {
+            let folders = selection.map(\.folder)
+            Task { await ThumbnailLoader.shared.invalidate(folders) }
+        }
         do {
             for clip in selection { try library.delete(clip) }
             clips = try library.list()

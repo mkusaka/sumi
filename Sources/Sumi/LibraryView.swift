@@ -6,10 +6,11 @@ struct LibraryView: View {
     @ObservedObject var app: SumiApp
     @State private var filter = 0
     private var visible: [Clip] {
-        app.clips.filter { filter == 0 || $0.video == (filter == 2) }
+        filter == 0 ? app.clips : app.clips.filter { $0.video == (filter == 2) }
     }
 
     var body: some View {
+        let items = visible
         VStack(spacing: 0) {
             HStack {
                 Text("History").font(.title2.bold())
@@ -47,9 +48,9 @@ struct LibraryView: View {
                     }.fixedSize()
                 }
                 Spacer()
-                Text("\(visible.count) items").foregroundStyle(.secondary)
+                Text("\(items.count) items").foregroundStyle(.secondary)
             }.padding()
-            List(visible) { clip in
+            List(items) { clip in
                 HStack(spacing: 14) {
                     ClipThumbnail(clip: clip).id("\(clip.id)-\(app.revisions[clip.id, default: 0])")
                         .contentShape(Rectangle()).onTapGesture(count: 2) { app.edit(clip) }
@@ -69,7 +70,7 @@ struct LibraryView: View {
                 }.padding(.vertical, 5).buttonStyle(.borderless)
             }
             .overlay {
-                if visible.isEmpty {
+                if items.isEmpty {
                     ContentUnavailableView("No captures", systemImage: "viewfinder",
                                            description: Text("Select a capture mode above. Allow Screen Recording when prompted."))
                 }

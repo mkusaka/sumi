@@ -73,7 +73,7 @@ struct Clip: Identifiable, Equatable {
 
     /// Snapshot the recipe before any work. The renderer must never re-read a
     /// moving target, even if an edit is undone before the export finishes.
-    func render() async throws -> URL {
+    func render(freshCapture: Bool = false) async throws -> URL {
         let manager = FileManager.default
         let snapshot = try revision()
         try Task.checkCancellation()
@@ -83,8 +83,9 @@ struct Clip: Identifiable, Equatable {
         let recipe = stage.appendingPathComponent("project.json")
         try snapshot?.write(to: recipe, options: .atomic)
         let temporary = stage.appendingPathComponent(output.lastPathComponent)
-        if video && snapshot == nil {
-            // An earlier edited movie may still occupy the output path.
+        if snapshot == nil && (video || freshCapture) {
+            // Newly captured PNGs are already encoded by Sumi. Preserve an independent
+            // drag copy without a second decode, full-size canvas and encode.
             try manager.copyItem(at: source, to: temporary)
         } else if video {
             try await VideoRender.export(source: source, edits: recipe, to: temporary)
