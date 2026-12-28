@@ -68,3 +68,79 @@ final class ImageTests: XCTestCase {
         XCTAssertThrowsError(try ImageRender.render(source: source, edits: edits))
     }
 }
+
+extension ImageTests {
+    func testFramePresetRoundTripNeverReplacesCropOrRedactions() throws {
+        let crop = CGRect(x: 0.1, y: 0.2, width: 0.8, height: 0.6)
+        let points = [CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.4, y: 0.4)]
+        let redacted = ImageRecipe(crop: crop, marks: [ImageMark(tool: .cover, points: points)])
+        var source = ImageRecipe.window
+        source.marks = [ImageMark(tool: .label, points: points, text: "private caption")]
+        let entry = try XCTUnwrap(ImagePreset(name: "  Demo  ", recipe: source))
+        let encoded = try JSONEncoder().encode([entry])
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("private caption"))
+        let saved = try XCTUnwrap(ImagePreset.read(encoded).first)
+        XCTAssertEqual(saved.name, "Demo")
+        let result = saved.applying(to: redacted)
+        XCTAssertEqual(result.padding, 0.08)
+        XCTAssertEqual(result.crop, crop)
+        XCTAssertEqual(result.marks.first?.tool, .cover)
+        XCTAssertEqual(result.marks.first?.points, points)
+        XCTAssertNil(ImagePreset(name: "   ", recipe: source))
+    }
+
+    func testDanglingRecipeCannotExposeOriginal() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try makeSource(in: root)
+        let edits = root.appendingPathComponent("edits.json")
+        try FileManager.default.createSymbolicLink(at: edits, withDestinationURL: root.appendingPathComponent("missing"))
+        XCTAssertThrowsError(try ImageRender.render(source: source, edits: edits))
+    }
+
+    func testInvalidRedactionStopsExport() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try makeSource(in: root)
+        let edits = root.appendingPathComponent("edits.json")
+        let destination = root.appendingPathComponent("export.png")
+        try ImageRecipe(marks: [ImageMark(tool: .cover, points: [])]).save(edits)
+        XCTAssertThrowsError(try ImageRender.export(source: source, edits: edits, to: destination))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+    }
+
+    func testBlurCannotSpreadCoveredContentOutsideMask() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 128, height: 128,
+                                             bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(gray: 0, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 32, y: 32, width: 64, height: 64))
+        let source = try XCTUnwrap(context.makeImage())
+        let recipe = ImageRecipe(marks: [
+            ImageMark(tool: .blur, points: [.zero, CGPoint(x: 1, y: 1)]),
+            ImageMark(tool: .cover, points: [CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.75)])
+        ])
+        let result = try ImageRender.compose(source, recipe: recipe)
+        let bitmap = NSBitmapImageRep(cgImage: result)
+        let neighbor = try XCTUnwrap(bitmap.colorAt(x: 31, y: 64)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(neighbor.redComponent, 0, accuracy: 0.01)
+    }
+
+    func testWorkerLoadsAndRendersSavedEdits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try makeSource(in: root)
+        let edits = root.appendingPathComponent("edits.json")
+        let worker = ImageWorker()
+        try ImageRender.prepareWindow(edits: edits)
+        let (image, recipe) = try await worker.load(source, edits: edits)
+        let preview = try await worker.preview(image, recipe: recipe)
+        XCTAssertEqual(preview.width, 1328)
+        let output = root.appendingPathComponent("output.png")
+        try await worker.export(source: source, edits: edits, to: output)
+        XCTAssertEqual(try ImageRender.original(output).width, preview.width)
+    }
+}
