@@ -71,7 +71,12 @@ final class Hotkeys {
     }
 
     fileprivate static func load(standard: Bool) -> [Shortcut] {
-        Shortcut.profile(standard: standard, stored: UserDefaults.standard.data(forKey: "customShortcuts"))
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-SumiDeviceTest") {
+            return Shortcut.profile(standard: false, stored: nil)
+        }
+        #endif
+        return Shortcut.profile(standard: standard, stored: UserDefaults.standard.data(forKey: "customShortcuts"))
     }
 
     fileprivate func register(_ shortcuts: [Shortcut], action: @escaping (Int) -> Void) throws {

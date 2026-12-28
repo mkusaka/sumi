@@ -125,7 +125,7 @@ private final class PreviewPanel: NSPanel {
         countdown?.cancel()
         guard !dragging else { return }
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-SumiUITest") { return }
+        if ProcessInfo.processInfo.arguments.contains(where: { $0 == "-SumiUITest" || $0 == "-SumiDeviceTest" }) { return }
         #endif
         countdown = Task { [weak self] in
             do {
