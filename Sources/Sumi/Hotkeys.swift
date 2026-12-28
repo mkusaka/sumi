@@ -1,7 +1,7 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-private enum ModifierPreset: String, CaseIterable, Codable {
+enum ModifierPreset: String, CaseIterable, Codable {
     case controlShift = "⌃⇧"
     case commandShift = "⌘⇧"
     case controlOption = "⌃⌥"
@@ -17,7 +17,7 @@ private enum ModifierPreset: String, CaseIterable, Codable {
     }
 }
 
-private struct Shortcut: Hashable, Codable {
+struct Shortcut: Hashable, Codable {
     let modifiers: ModifierPreset
     let digit: Int
 
@@ -25,6 +25,16 @@ private struct Shortcut: Hashable, Codable {
         kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
         kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9
     ]
+
+    static func profile(standard: Bool, stored: Data?) -> [Shortcut] {
+        let defaults = (2 ... 6).map { Shortcut(modifiers: .controlShift, digit: $0) }
+        if standard { return (2 ... 6).map { Shortcut(modifiers: .commandShift, digit: $0) } }
+        guard let data = stored,
+              let saved = try? JSONDecoder().decode([Shortcut].self, from: data),
+              saved.count == defaults.count, Set(saved).count == saved.count,
+              saved.allSatisfy({ Shortcut.codes.indices.contains($0.digit) }) else { return defaults }
+        return saved
+    }
 
     var label: String { modifiers.rawValue + String(digit) }
 }
@@ -61,13 +71,7 @@ final class Hotkeys {
     }
 
     fileprivate static func load(standard: Bool) -> [Shortcut] {
-        let defaults = (2 ... 6).map { Shortcut(modifiers: .controlShift, digit: $0) }
-        if standard { return (2 ... 6).map { Shortcut(modifiers: .commandShift, digit: $0) } }
-        guard let data = UserDefaults.standard.data(forKey: "customShortcuts"),
-              let saved = try? JSONDecoder().decode([Shortcut].self, from: data),
-              saved.count == defaults.count, Set(saved).count == saved.count,
-              saved.allSatisfy({ Shortcut.codes.indices.contains($0.digit) }) else { return defaults }
-        return saved
+        Shortcut.profile(standard: standard, stored: UserDefaults.standard.data(forKey: "customShortcuts"))
     }
 
     fileprivate func register(_ shortcuts: [Shortcut], action: @escaping (Int) -> Void) throws {
@@ -118,13 +122,14 @@ final class Hotkeys {
                     return OSStatus(eventNotHandledErr)
                 }
                 owner.action?(command)
-                return noErr
+                return OSStatus(noErr)
             }
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard status == noErr else { throw ShortcutError.handler }
     }
 }
 
+@MainActor
 struct HotkeySettings: View {
     let hotkeys: Hotkeys
     let action: (Int) -> Void

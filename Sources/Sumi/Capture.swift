@@ -200,12 +200,12 @@ final class CaptureEngine: NSObject, SCRecordingOutputDelegate, SCStreamDelegate
         if let window = selection.window {
             filter = SCContentFilter(desktopIndependentWindow: window)
             config.ignoreShadowsSingleWindow = true
-            config.backgroundColor = CGColor.clear
+            config.backgroundColor = CGColor(gray: 0, alpha: 0)
             config.shouldBeOpaque = video
             size = filter.contentRect.size
         } else {
             let number = selection.screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
-            guard let display = content.displays.first(where: { $0.displayID == number?.uint32Value }) else {
+            guard let number, let display = content.displays.first(where: { $0.displayID == number.uint32Value }) else {
                 throw CaptureError.unavailable
             }
             let excluded = content.applications.filter { $0.processID == ownPID }
