@@ -24,7 +24,10 @@ struct LibraryView: View {
             Divider()
             HStack {
                 #if DEBUG
-                if app.fixture { Button("Sample") { app.synthetic() }.accessibilityIdentifier("fixture") }
+                if app.fixture {
+                    Button("Sample") { app.synthetic() }.accessibilityIdentifier("fixture")
+                    Button("Movie") { app.syntheticMovie() }.accessibilityIdentifier("movie-fixture")
+                }
                 #endif
                 if let date = app.started {
                     Text(date, style: .timer).monospacedDigit()
@@ -76,6 +79,7 @@ struct Preferences: View {
     @AppStorage("audio") private var audio = false
     @AppStorage("microphone") private var microphone = false
     @AppStorage("plain") private var plain = false
+    @State private var storage = false
     @State private var login = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -85,6 +89,8 @@ struct Preferences: View {
                 Toggle("Microphone", isOn: $microphone)
             }
             Section("General") {
+                Button("Manage Storage") { storage = true }
+                    .sheet(isPresented: $storage) { StorageSettings(app: app) }
                 Toggle("Keep window screenshots unstyled", isOn: $plain)
                 Toggle("Start at login", isOn: Binding(get: { login }, set: { value in
                     do {

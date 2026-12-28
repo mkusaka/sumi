@@ -20,6 +20,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     private var library: Library!
     private var windows: [String: NSWindow] = [:]
     private var busy = false
+    private var sharing = Set<String>()
     private var recording: Clip?
     @Published var started: Date?
     @Published var clips: [Clip] = []
@@ -39,7 +40,8 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             defaults = UserDefaults(suiteName: "test." + uuid.uuidString) ?? .standard
         }
         #endif
-        if !testing && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+        if !testing && (NSClassFromString("XCTestCase") != nil ||
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil) { return }
         NSApp.setActivationPolicy(testing ? .regular : .accessory)
         do {
             library = try Library(root: root)
@@ -48,6 +50,14 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
             showError(error)
             NSApp.terminate(nil)
             return
+        }
+        Task {
+            do {
+                busy = true
+                defer { busy = false }
+                let recovered = try await library.recoverPending()
+                if !recovered.isEmpty { clips = try library.list() }
+            } catch { showError(error) }
         }
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.target = self
@@ -80,7 +90,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if recording != nil || busy {
+        if recording != nil || busy || !sharing.isEmpty {
             NSSound.beep()
             return .terminateCancel
         }
@@ -160,6 +170,17 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     #if DEBUG
+    func syntheticMovie() {
+        guard fixture else { return }
+        Task {
+            do {
+                let clip = try library.create(video: true)
+                try await VideoFixture.syntheticMovie(at: clip.source)
+                try await present(clip)
+            } catch { showError(error) }
+        }
+    }
+
     func synthetic() {
         guard fixture, let context = CGContext(data: nil, width: 1200, height: 800, bitsPerComponent: 8,
                                               bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -197,7 +218,9 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func share(_ clip: Clip, copy: Bool) {
+        guard sharing.insert(clip.id).inserted else { return }
         Task {
+            defer { sharing.remove(clip.id) }
             do {
                 let file = try await clip.render()
                 if copy {
@@ -229,12 +252,24 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         alert.addButton(withTitle: "Delete")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
+        removeClips([clip])
+    }
+
+    func removeClips(_ selection: [Clip]) {
+        guard selection.allSatisfy({ windows[$0.id] == nil && !sharing.contains($0.id) }) else {
+            let alert = NSAlert()
+            alert.messageText = "Close the selected editors and wait for exports before removing captures."
+            alert.runModal()
+            return
+        }
+        previews.hideAll()
         do {
-            previews.hideAll()
-            windows[clip.id]?.close()
-            try library.delete(clip)
-            clips.removeAll { $0.id == clip.id }
-        } catch { showError(error) }
+            for clip in selection { try library.delete(clip) }
+            clips = try library.list()
+        } catch {
+            if let remaining = try? library.list() { clips = remaining }
+            showError(error)
+        }
     }
 
     func showError(_ error: Error) {

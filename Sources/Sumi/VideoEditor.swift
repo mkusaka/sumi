@@ -290,6 +290,8 @@ struct VideoEditor: View {
                 control("In", $plan.start, 0 ... max(duration, 0.01))
                 control("Out", $plan.end, 0 ... max(duration, 0.01))
                 Toggle("Remove middle", isOn: $plan.removeMiddle)
+                    .toggleStyle(.checkbox)
+                    .accessibilityIdentifier("video.cut")
                 if plan.removeMiddle {
                     control("From", $plan.cutIn, 0 ... duration)
                     control("To", $plan.cutOut, 0 ... duration)
@@ -323,7 +325,7 @@ struct VideoEditor: View {
 
     private func control(_ label: String, _ value: Binding<Double>, _ limits: ClosedRange<Double>) -> some View {
         HStack {
-            Slider(label, value: value, in: limits)
+            Slider(label, value: value, in: limits.upperBound > limits.lowerBound ? limits : 0 ... 1)
             TextField(label, value: value, format: .number.precision(.fractionLength(0 ... 3)))
                 .labelsHidden()
                 .monospacedDigit()
@@ -334,6 +336,7 @@ struct VideoEditor: View {
     private var actions: some View {
         HStack {
             Text(previewIssue.isEmpty ? message : previewIssue).font(.callout).lineLimit(3)
+                .accessibilityIdentifier(message == "Edits saved" ? "video.saved" : "video.status")
             Spacer()
             if let exportTask {
                 ProgressView().controlSize(.small)

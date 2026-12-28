@@ -42,7 +42,6 @@ private struct ThumbnailView: View {
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 7))
-        .accessibilityHidden(true)
         .task {
             do {
                 let thumbnail = try await ThumbnailLoader.load(clip)
