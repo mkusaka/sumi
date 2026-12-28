@@ -14,7 +14,7 @@ final class Library {
         guard try EntryKind.read(root) == .directory else { throw CocoaError(.fileReadNoPermission) }
         self.root = root
         let path = root.appendingPathComponent("history.sqlite")
-        let folders = try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])
+        let folders = try fm.contentsOfDirectory(atPath: root.path)
         var candidates = Set<URL>()
         func open() throws -> HistoryIndex {
             let index = try HistoryIndex(path)

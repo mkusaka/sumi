@@ -113,4 +113,32 @@ extension LibraryTests {
         try FileManager.default.createSymbolicLink(at: clip.edits, withDestinationURL: scratch())
         XCTAssertThrowsError(try clip.revision())
     }
+
+    func testBulkImportValidatesChildrenAndPreservesMediaKindsAndCreationDates() throws {
+        let root = scratch()
+        let library = try Library(root: root)
+        let manager = FileManager.default
+        var expected = [String: Bool]()
+        var dates = [String: Date]()
+        for index in 0 ..< 32 {
+            let clip = try library.create(video: index.isMultiple(of: 2))
+            try Data([1]).write(to: clip.source)
+            switch index {
+            case 0:
+                try manager.createSymbolicLink(at: clip.edits, withDestinationURL: scratch())
+            case 1:
+                try Data([2]).write(to: clip.folder.appendingPathComponent("original.mp4"))
+            default:
+                expected[clip.id] = clip.video
+                dates[clip.id] = try clip.folder.resourceValues(forKeys: [.creationDateKey]).creationDate
+            }
+        }
+        let clips = try Library(root: root).list()
+        XCTAssertEqual(Set(clips.map(\.id)), Set(expected.keys))
+        for clip in clips {
+            XCTAssertEqual(clip.video, expected[clip.id])
+            let birth = try XCTUnwrap(dates[clip.id])
+            XCTAssertEqual(clip.date.timeIntervalSince1970, birth.timeIntervalSince1970, accuracy: 0.001)
+        }
+    }
 }

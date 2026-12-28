@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SQLite3
 
@@ -89,10 +90,35 @@ final class HistoryIndex {
         return items
     }
 
+    private struct Record {
+        let id: String
+        let video: Bool
+        let timestamp: Double
+    }
+
     func insert(_ clip: Clip) throws {
-        let timestamp = clip.date.timeIntervalSince1970
-        guard UUID(uuidString: clip.id) != nil, timestamp.isFinite else { throw CocoaError(.fileWriteUnknown) }
-        try execute("INSERT OR REPLACE INTO clips(id,video,created) VALUES ('\(clip.id)', \(clip.video ? 1 : 0), \(timestamp))")
+        try insertRows([Record(id: clip.id, video: clip.video, timestamp: clip.date.timeIntervalSince1970)])
+    }
+
+    private func insertRows(_ records: [Record]) throws {
+        guard !records.isEmpty else { return }
+        var statement: OpaquePointer?
+        let sql = "INSERT OR REPLACE INTO clips(id,video,created) VALUES (?,?,?)"
+        try check(sqlite3_prepare_v2(db, sql, -1, &statement, nil))
+        defer { sqlite3_finalize(statement) }
+        for record in records {
+            guard UUID(uuidString: record.id) != nil, record.timestamp.isFinite else { throw CocoaError(.fileWriteUnknown) }
+            try record.id.withCString { id in
+                // The static binding is cleared while the string is still alive.
+                defer { sqlite3_clear_bindings(statement) }
+                try check(sqlite3_bind_text(statement, 1, id, -1, nil))
+                try check(sqlite3_bind_int(statement, 2, record.video ? 1 : 0))
+                try check(sqlite3_bind_double(statement, 3, record.timestamp))
+                let result = sqlite3_step(statement)
+                guard result == SQLITE_DONE else { try check(result); return }
+                try check(sqlite3_reset(statement))
+            }
+        }
     }
 
     func remove(_ id: String) throws {
@@ -102,10 +128,10 @@ final class HistoryIndex {
 
     /// Reconcile only differences. A normal relaunch performs no row writes
     /// and preserves capture dates even when directories were copied.
-    func reconcile(_ folders: [URL], pending: inout Set<URL>) throws {
+    func reconcile(_ folders: [String], pending: inout Set<URL>) throws {
         // Read only index metadata, without materializing thousands of duplicate file URLs.
         // A damaged index must not trap on duplicate keys before it can be quarantined.
-        var existing = [String: Bool]()
+        var existing = [String: Bool](minimumCapacity: folders.count)
         try query("SELECT id,video,created FROM clips") { row in
             guard let text = sqlite3_column_text(row, 0) else { throw Failure.corrupt }
             let id = String(cString: text)
@@ -114,33 +140,54 @@ final class HistoryIndex {
                   kind == 0 || kind == 1, sqlite3_column_double(row, 2).isFinite,
                   existing.updateValue(kind == 1, forKey: id) == nil else { throw Failure.corrupt }
         }
-        var additions = [Clip]()
-        for folder in folders {
-            let id = folder.lastPathComponent
-            guard UUID(uuidString: id) != nil, try EntryKind.read(folder) == .directory else { continue }
-            let image = try EntryKind.read(folder.appendingPathComponent("original.png"))
-            let movie = try EntryKind.read(folder.appendingPathComponent("original.mp4"))
-            let recipe = try EntryKind.read(folder.appendingPathComponent("project.json"))
+        var additions = [Record]()
+        let prefix = root.path + "/"
+        for id in folders where UUID(uuidString: id) != nil {
+            // Pin the directory while inspecting all of its children. Avoid constructing
+            // file URLs or fetching creation dates for unchanged entries.
+            let directory = Darwin.open(prefix + id, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard directory >= 0 else {
+                if errno == ENOENT || errno == ELOOP || errno == ENOTDIR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            defer { Darwin.close(directory) }
+            let image = try fileKind("original.png", in: directory)
+            let movie = try fileKind("original.mp4", in: directory)
+            let recipe = try fileKind("project.json", in: directory)
             guard recipe == .file || recipe == .missing else { continue }
             if movie == .missing && image == .missing {
-                if try EntryKind.read(folder.appendingPathComponent("pending.mp4")) == .file { pending.insert(folder) }
+                if try fileKind("pending.mp4", in: directory) == .file {
+                    pending.insert(root.appendingPathComponent(id, isDirectory: true))
+                }
                 continue
             }
             guard (image == .file && movie == .missing) || (image == .missing && movie == .file) else { continue }
             let video = movie == .file
             if existing.removeValue(forKey: id) == video { continue }
-            let date = try folder.resourceValues(forKeys: [.creationDateKey]).creationDate ?? Date()
-            additions.append(Clip(folder: folder, video: video, date: date))
+            var info = stat()
+            guard fstat(directory, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            let birth = info.st_birthtimespec
+            let timestamp = Double(birth.tv_sec) + Double(birth.tv_nsec) / 1_000_000_000
+            additions.append(Record(id: id, video: video, timestamp: timestamp > 0 ? timestamp : Date().timeIntervalSince1970))
         }
         guard !existing.isEmpty || !additions.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")
         do {
             for id in existing.keys { try remove(id) }
-            for clip in additions { try insert(clip) }
+            try insertRows(additions)
             try execute("COMMIT")
         } catch {
             try? execute("ROLLBACK")
             throw error
         }
+    }
+
+    private func fileKind(_ name: String, in directory: Int32) throws -> EntryKind {
+        var info = stat()
+        guard fstatat(directory, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+            if errno == ENOENT { return .missing }
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        return Int32(info.st_mode) & Int32(S_IFMT) == Int32(S_IFREG) ? .file : .other
     }
 }
