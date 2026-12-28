@@ -59,5 +59,8 @@ final class ClipTests: XCTestCase {
         let duration = try await VideoRender.duration(edited)
         XCTAssertEqual(duration, 2, accuracy: 1.0 / 30)
         XCTAssertEqual(try Data(contentsOf: clip.source), original)
+        try FileManager.default.removeItem(at: clip.edits)
+        let reset = try await clip.render()
+        XCTAssertEqual(try Data(contentsOf: reset), original)
     }
 }

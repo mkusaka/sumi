@@ -6,9 +6,7 @@ extension Library {
     @MainActor
     func recoverPending() async throws -> [Clip] {
         let manager = FileManager.default
-        let directories = try manager.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .creationDateKey]
-        )
+        let directories = pendingFolders
         var recovered: [Clip] = []
         for folder in directories {
             try Task.checkCancellation()
@@ -17,8 +15,8 @@ extension Library {
                   metadata.isDirectory == true, metadata.isSymbolicLink != true else { continue }
             let pending = folder.appendingPathComponent("pending.mp4")
             let clip = Clip(folder: folder, video: true, date: metadata.creationDate ?? Date())
-            guard !manager.fileExists(atPath: clip.source.path),
-                  !manager.fileExists(atPath: folder.appendingPathComponent("original.png").path),
+            guard try EntryKind.read(clip.source) == .missing,
+                  try EntryKind.read(folder.appendingPathComponent("original.png")) == .missing,
                   let file = try? pending.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
                   file.isRegularFile == true, file.isSymbolicLink != true else { continue }
 
