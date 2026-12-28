@@ -1,0 +1,104 @@
+import SwiftUI
+import ServiceManagement
+
+struct LibraryView: View {
+    @ObservedObject var app: SumiApp
+    @State private var filter = 0
+    private var visible: [Clip] {
+        app.clips.filter { filter == 0 || $0.video == (filter == 2) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("History").font(.title2.bold())
+                Spacer()
+                Picker("Media", selection: $filter) {
+                    Text("All").tag(0)
+                    Text("Images").tag(1)
+                    Text("Videos").tag(2)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 200)
+                Button(action: app.settings) { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings").accessibilityIdentifier("settings")
+            }.padding()
+            Divider()
+            HStack {
+                #if DEBUG
+                if app.fixture { Button("Sample") { app.synthetic() }.accessibilityIdentifier("fixture") }
+                #endif
+                if let date = app.started {
+                    Text(date, style: .timer).monospacedDigit()
+                    Button("Stop Recording", action: app.stop).accessibilityIdentifier("stop-recording")
+                } else {
+                    ForEach(CaptureMode.allCases, id: \.rawValue) { mode in
+                        Button(mode.rawValue.capitalized) { app.capture(mode) }
+                    }
+                    Menu("Record") {
+                        ForEach(CaptureMode.allCases, id: \.rawValue) { mode in
+                            Button(mode.rawValue.capitalized) { app.capture(mode, video: true) }
+                        }
+                    }.fixedSize()
+                }
+                Spacer()
+                Text("\(visible.count) items").foregroundStyle(.secondary)
+            }.padding()
+            List(visible) { clip in
+                HStack(spacing: 14) {
+                    ClipThumbnail(clip: clip).id("\(clip.id)-\(app.revision)")
+                        .contentShape(Rectangle()).onTapGesture(count: 2) { app.edit(clip) }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Open capture").accessibilityIdentifier("history-item")
+                        .accessibilityAction { app.edit(clip) }
+                    VStack(alignment: .leading) {
+                        Text(clip.video ? "Recording" : "Screenshot").font(.headline)
+                        Text(clip.date.formatted()).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Edit") { app.edit(clip) }
+                    Button("Copy") { app.share(clip, copy: true) }
+                    Button("Save") { app.share(clip, copy: false) }
+                    Button { app.delete(clip) } label: { Image(systemName: "trash") }
+                        .accessibilityLabel("Remove capture").accessibilityIdentifier("delete-item")
+                }.padding(.vertical, 5).buttonStyle(.borderless)
+            }
+            .overlay {
+                if visible.isEmpty {
+                    ContentUnavailableView("No captures", systemImage: "viewfinder",
+                                           description: Text("Select a capture mode above. Allow Screen Recording when prompted."))
+                }
+            }
+        }.frame(minWidth: 650, minHeight: 380)
+    }
+}
+
+struct Preferences: View {
+    @ObservedObject var app: SumiApp
+    @AppStorage("audio") private var audio = false
+    @AppStorage("microphone") private var microphone = false
+    @AppStorage("plain") private var plain = false
+    @State private var login = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Form {
+            Section("Recording") {
+                Toggle("System audio", isOn: $audio).accessibilityIdentifier("audio")
+                Toggle("Microphone", isOn: $microphone)
+            }
+            Section("General") {
+                Toggle("Keep window screenshots unstyled", isOn: $plain)
+                Toggle("Start at login", isOn: Binding(get: { login }, set: { value in
+                    do {
+                        if value { try SMAppService.mainApp.register() }
+                        else { try SMAppService.mainApp.unregister() }
+                        login = SMAppService.mainApp.status == .enabled
+                    } catch { app.showError(error) }
+                }))
+                Text("Sumi keeps originals and edits locally until you remove them. Use opaque redaction before sharing sensitive information.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Shortcuts") {
+                HotkeySettings(hotkeys: app.hotkeys, action: app.performShortcut)
+            }
+        }.formStyle(.grouped).frame(minWidth: 460, minHeight: 450)
+    }
+}
