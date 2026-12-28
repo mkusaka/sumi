@@ -21,14 +21,16 @@ struct ImageEditor: View {
     @State private var exporting = false
     @State private var worker = ImageWorker()
     @AppStorage("image.framePresets") private var presets = Data()
-    @State private var namingPreset = false
+    private enum Focus: Hashable { case canvas, caption }
+    @FocusState private var focus: Focus?
+    @State private var showPresets = false
     @State private var presetName = ""
 
     var body: some View {
         VStack(spacing: 12) {
             HStack {
                 Picker("Tool", selection: $tool) {
-                    ForEach(ImageTool.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(ImageTool.allCases, id: \.self) { Text("\($0.rawValue)  (\($0.key.uppercased()))").tag($0) }
                 }
                 .fixedSize()
                 .accessibilityIdentifier("image.tool")
@@ -38,9 +40,9 @@ struct ImageEditor: View {
                 .fixedSize()
                 Stepper("Size \(Int(width))", value: $width, in: 1 ... 32)
                 Spacer()
-                Button("Undo") { undo() }.disabled(past.isEmpty).keyboardShortcut("z")
+                Button("Undo") { undo() }.disabled(past.isEmpty || focus == .caption || showPresets).keyboardShortcut("z")
                     .accessibilityIdentifier("image.undo")
-                Button("Redo") { redo() }.disabled(future.isEmpty).keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("Redo") { redo() }.disabled(future.isEmpty || focus == .caption || showPresets).keyboardShortcut("z", modifiers: [.command, .shift])
                     .accessibilityIdentifier("image.redo")
                 Button("Copy") { copy() }.disabled(preview == nil)
                     .accessibilityIdentifier("image.copy")
@@ -49,6 +51,9 @@ struct ImageEditor: View {
             }
             if tool == .label {
                 TextField("Enter text, then click the image", text: $caption)
+                    .focused($focus, equals: .caption)
+                    .onSubmit { focus = .canvas }
+                    .accessibilityIdentifier("image.caption")
             }
             if tool == .blur || tool == .mosaic || tool == .cover {
                 Text("Use Redact to hide sensitive details. History retains the original image.")
@@ -69,6 +74,7 @@ struct ImageEditor: View {
                     .frame(width: size.width, height: size.height)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                        if focus != .canvas { focus = .canvas }
                         if tool == .pen {
                             drag.append(event.location)
                         } else {
@@ -85,6 +91,20 @@ struct ImageEditor: View {
                 }
             }
             .background(.black.opacity(0.08))
+            .focusable()
+            .focused($focus, equals: .canvas)
+            .onKeyPress(phases: .down) { press in
+                guard focus == .canvas, !showPresets, drag.isEmpty, press.modifiers.isEmpty,
+                      let next = ImageTool.allCases.first(where: { $0.key == press.characters }) else {
+                    return .ignored
+                }
+                tool = next
+                return .handled
+            }
+            .onChange(of: tool) { _, selection in
+                focus = selection == .label ? .caption : .canvas
+            }
+            .help("Focus the canvas to use the letter shortcuts shown in Tool.")
             if original != nil {
                 frameTools
             }
@@ -112,6 +132,7 @@ struct ImageEditor: View {
                     try Task.checkCancellation()
                     recipe = loaded
                     original = image
+                    focus = .canvas
                 }
                 guard let original else { return }
                 let request = revision
@@ -144,36 +165,56 @@ struct ImageEditor: View {
 
     private var presetMenu: some View {
         let saved = ImagePreset.read(presets)
-        return Menu("Presets") {
-            Button("Save Frame…") {
-                presetName = ""
-                namingPreset = true
-            }
-            Button("Window Default") { applyFrame(.window) }
-            Button("No Frame") { applyFrame(ImageRecipe()) }
-            if !saved.isEmpty {
-                Divider()
-                ForEach(saved) { entry in
-                    Button(entry.name) { apply(entry.applying(to: recipe)) }
-                }
-                Menu("Remove Frame") {
-                    ForEach(saved) { entry in
-                        Button(entry.name) { savePresets(saved.filter { $0.id != entry.id }) }
-                    }
-                }
-            }
+        let newEntry = ImagePreset(name: presetName, recipe: recipe)
+        return Button("Presets…") {
+            presetName = ""
+            showPresets = true
         }
-        .fixedSize()
-        .alert("Save Frame", isPresented: $namingPreset) {
-            TextField("Preset name", text: $presetName)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                if let entry = ImagePreset(name: presetName, recipe: recipe) {
-                    savePresets(saved.filter { $0.id != entry.id } + [entry])
+        .accessibilityIdentifier("image.presets")
+        .popover(isPresented: $showPresets) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Frame presets").font(.headline)
+                HStack {
+                    Button("Window Default") { applyFrame(.window) }
+                    Button("No Frame") { applyFrame(ImageRecipe()) }
                 }
-            }.disabled(ImagePreset(name: presetName, recipe: recipe) == nil)
-        } message: {
-            Text("Choose a name up to 48 characters. Reusing a name replaces that preset.")
+                if !saved.isEmpty {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(saved) { entry in
+                                HStack {
+                                    Button(entry.name) {
+                                        apply(entry.applying(to: recipe))
+                                        showPresets = false
+                                    }
+                                    .accessibilityIdentifier("image.preset.apply." + entry.name)
+                                    Spacer()
+                                    Button {
+                                        savePresets(saved.filter { $0.id != entry.id })
+                                    } label: { Image(systemName: "trash") }
+                                        .accessibilityLabel("Remove " + entry.name)
+                                }
+                            }
+                        }
+                    }.frame(height: min(180, CGFloat(saved.count * 36)))
+                }
+                Divider()
+                HStack {
+                    TextField("Name this frame", text: $presetName)
+                        .accessibilityIdentifier("image.preset.name")
+                    Button(saved.contains(where: { $0.id == newEntry?.id }) ? "Replace" : "Save") {
+                        guard let newEntry else { return }
+                        savePresets(saved.filter { $0.id != newEntry.id } + [newEntry])
+                        showPresets = false
+                    }
+                    .disabled(newEntry == nil)
+                    .accessibilityIdentifier("image.preset.save")
+                }
+                Text("Save the background, padding, corners and shadow. Use up to 48 characters.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding()
+            .frame(width: 310)
         }
     }
 
@@ -183,6 +224,7 @@ struct ImageEditor: View {
     }
 
     private func applyFrame(_ style: ImageRecipe) {
+        showPresets = false
         if let preset = ImagePreset(name: "Frame", recipe: style) {
             apply(preset.applying(to: recipe))
         }

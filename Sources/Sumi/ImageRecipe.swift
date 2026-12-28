@@ -126,3 +126,24 @@ struct ImagePreset: Codable, Identifiable, Equatable {
         (try? JSONDecoder().decode([Self].self, from: data)) ?? []
     }
 }
+
+extension ImageTool {
+    /// Single-key tools are scoped to the canvas, never global hotkeys.
+    var key: String {
+        switch self {
+        case .move: return "v"
+        case .resize: return "s"
+        case .delete: return "d"
+        case .arrow: return "a"
+        case .line: return "l"
+        case .box: return "r"
+        case .circle: return "e"
+        case .pen: return "p"
+        case .label: return "t"
+        case .cover: return "x"
+        case .mosaic: return "m"
+        case .blur: return "b"
+        case .crop: return "c"
+        }
+    }
+}

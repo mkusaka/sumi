@@ -144,3 +144,11 @@ extension ImageTests {
         XCTAssertEqual(try ImageRender.original(output).width, preview.width)
     }
 }
+
+extension ImageTests {
+    func testEveryImageToolHasDistinctSingleLetterShortcut() {
+        let keys = ImageTool.allCases.map(\.key)
+        XCTAssertEqual(keys.count, Set(keys).count)
+        XCTAssertTrue(keys.allSatisfy { $0.count == 1 && $0.first?.isLetter == true })
+    }
+}
