@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import Sumi
 
@@ -51,6 +52,25 @@ extension LibraryTests {
         let backup = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("damaged-index-") })
         XCTAssertEqual(try Data(contentsOf: backup.appendingPathComponent("history.sqlite")), corrupt)
         XCTAssertEqual(try Data(contentsOf: source), Data([1, 2, 3]))
+    }
+
+    func testDuplicateRowsInDamagedIndexAreRecoveredWithoutTrapping() throws {
+        let root = scratch()
+        let id = UUID().uuidString
+        let folder = root.appendingPathComponent(id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data([7]).write(to: folder.appendingPathComponent("original.png"))
+        var db: OpaquePointer?
+        let path = root.appendingPathComponent("history.sqlite")
+        XCTAssertEqual(sqlite3_open(path.path, &db), SQLITE_OK)
+        let malformed = """
+        CREATE TABLE clips(id TEXT, video INTEGER, created REAL);
+        INSERT INTO clips VALUES ('\(id)', 0, 100), ('\(id)', 0, 101);
+        """
+        XCTAssertEqual(sqlite3_exec(db, malformed, nil, nil, nil), SQLITE_OK)
+        XCTAssertEqual(sqlite3_close(db), SQLITE_OK)
+        let reopened = try Library(root: root)
+        XCTAssertEqual(try reopened.list().map(\.id), [id])
     }
 
     func testForeignAndLinkedEntriesAreNotIndexedOrDeleted() throws {

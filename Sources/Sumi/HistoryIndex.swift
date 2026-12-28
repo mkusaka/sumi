@@ -103,7 +103,17 @@ final class HistoryIndex {
     /// Reconcile only differences. A normal relaunch performs no row writes
     /// and preserves capture dates even when directories were copied.
     func reconcile(_ folders: [URL], pending: inout Set<URL>) throws {
-        var existing = Dictionary(uniqueKeysWithValues: try list().map { ($0.id, $0.video) })
+        // Read only index metadata, without materializing thousands of duplicate file URLs.
+        // A damaged index must not trap on duplicate keys before it can be quarantined.
+        var existing = [String: Bool]()
+        try query("SELECT id,video,created FROM clips") { row in
+            guard let text = sqlite3_column_text(row, 0) else { throw Failure.corrupt }
+            let id = String(cString: text)
+            let kind = sqlite3_column_int(row, 1)
+            guard UUID(uuidString: id) != nil, sqlite3_column_bytes(row, 0) == 36,
+                  kind == 0 || kind == 1, sqlite3_column_double(row, 2).isFinite,
+                  existing.updateValue(kind == 1, forKey: id) == nil else { throw Failure.corrupt }
+        }
         var additions = [Clip]()
         for folder in folders {
             let id = folder.lastPathComponent
