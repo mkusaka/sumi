@@ -300,11 +300,16 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         window.setContentSize(NSSize(width: width, height: height))
         window.center()
         windows[id] = window
-        var token: NSObjectProtocol?
-        token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-            if let token { NotificationCenter.default.removeObserver(token) }
-            Task { @MainActor in self?.windows.removeValue(forKey: id) }
-        }
+        NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)),
+                                               name: NSWindow.willCloseNotification, object: window)
         window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func windowClosed(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+        if let id = windows.first(where: { $0.value === window })?.key {
+            windows.removeValue(forKey: id)
+        }
     }
 }

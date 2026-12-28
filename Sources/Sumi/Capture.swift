@@ -45,6 +45,8 @@ private enum CaptureError: LocalizedError {
 
 @MainActor
 final class CaptureEngine: NSObject, SCRecordingOutputDelegate, SCStreamDelegate {
+    // ScreenCaptureKit holds this color through an unowned reference.
+    private static let clearBackground = CGColor(gray: 0, alpha: 0)
     private var selecting = false
     private var stream: SCStream?
     private var output: SCRecordingOutput?
@@ -200,7 +202,7 @@ final class CaptureEngine: NSObject, SCRecordingOutputDelegate, SCStreamDelegate
         if let window = selection.window {
             filter = SCContentFilter(desktopIndependentWindow: window)
             config.ignoreShadowsSingleWindow = true
-            config.backgroundColor = CGColor(gray: 0, alpha: 0)
+            config.backgroundColor = Self.clearBackground
             config.shouldBeOpaque = video
             size = filter.contentRect.size
         } else {
