@@ -3,9 +3,6 @@ import CoreGraphics
 import CoreImage
 
 struct VideoFrame {
-    // Reuse compiled kernels across compositions without retaining transient video frames.
-    static let context = CIContext(options: [.cacheIntermediates: false])
-
     private let plan: VideoPlan
     let canvas: CGRect
     private let layout: Layout
@@ -64,7 +61,8 @@ struct VideoFrame {
                 backdrop = background
                 return
             }
-            mask = shape
+            // Rectangular frames are already clipped by the crop.
+            mask = plan.radius > 0 ? shape : nil
             guard plan.padding > 0 else {
                 backdrop = background
                 return
@@ -77,13 +75,8 @@ struct VideoFrame {
             ]).applyingGaussianBlur(sigma: unit * 0.018)
                 .transformed(by: CGAffineTransform(translationX: 0, y: -unit * 0.012))
             let decorated = shadow.composited(over: background).cropped(to: canvas)
-            // CIImage graphs are lazy. Materialize this constant blur once per export,
-            // but avoid a full-size allocation on every thumbnail or slider change.
-            if exporting, let bitmap = VideoFrame.context.createCGImage(decorated, from: canvas) {
-                backdrop = CIImage(cgImage: bitmap)
-            } else {
-                backdrop = decorated
-            }
+            // Keep the static backdrop in the compositor's working color space.
+            backdrop = exporting ? decorated.insertingIntermediate(cache: true) : decorated
         }
     }
 

@@ -172,3 +172,20 @@ extension VideoTests {
         }
     }
 }
+
+extension VideoTests {
+    func testCutOnlyBypassesFiltersButKeepsTheEditedTimeline() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: source) }
+        try await VideoFixture.syntheticMovie(at: source)
+        var plan = VideoPlan(duration: 3)
+        plan.removeMiddle = true
+        let (timeline, filters) = try await VideoRender.composition(source: source, plan: plan)
+        XCTAssertNil(filters)
+        let duration = try await timeline.load(.duration)
+        XCTAssertEqual(duration.seconds, 2, accuracy: 1.0 / 30)
+        plan.caption = "Demo"
+        let (_, captioned) = try await VideoRender.composition(source: source, plan: plan)
+        XCTAssertNotNil(captioned)
+    }
+}

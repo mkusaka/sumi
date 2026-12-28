@@ -9,7 +9,7 @@ enum VideoRender {
         return seconds
     }
 
-    static func composition(source: URL, plan: VideoPlan, exporting: Bool = false) async throws -> (AVComposition, AVVideoComposition) {
+    static func composition(source: URL, plan: VideoPlan, exporting: Bool = false) async throws -> (AVComposition, AVVideoComposition?) {
         try Task.checkCancellation()
         let input = AVURLAsset(url: source)
         let duration = try await input.load(.duration)
@@ -28,10 +28,16 @@ enum VideoRender {
         let size = try await track.load(.naturalSize)
         guard size.width > 0, size.height > 0 else { throw VideoIssue.invalidFile }
         try Task.checkCancellation()
+        // Keep the timeline edits, including cuts, but avoid a per-frame filter
+        // callback when no pixels change. Sumi records native, upright H.264.
+        if plan.aspect == .original, plan.padding == 0, plan.radius == 0,
+           plan.cropX == 0, plan.cropY == 0, plan.zoom == 1, plan.caption.isEmpty {
+            return (timeline, nil)
+        }
         let renderer = VideoFrame(plan: plan, size: size, exporting: exporting)
         let effects = try await AVMutableVideoComposition.videoComposition(with: timeline, applyingCIFiltersWithHandler: { request in
             let result = renderer.render(request.sourceImage, at: request.compositionTime.seconds)
-            request.finish(with: result, context: VideoFrame.context)
+            request.finish(with: result, context: nil)
         })
         effects.renderSize = renderer.canvas.size
         effects.frameDuration = CMTime(value: 1, timescale: 30)
