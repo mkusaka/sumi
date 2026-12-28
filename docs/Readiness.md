@@ -11,12 +11,15 @@ This is an engineering checklist, not a certification. Keep the release blocked 
 - Test storage exhaustion, interrupted writes, recovery, stale rendered files and version migration. Protect originals on export. Recovery currently verifies playability and decodes one frame, not the full recording.
 - Validate VoiceOver, keyboard navigation, text input, localization, first launch, upgrade, rollback and uninstall. Sign and notarize the exact DMG tested before publication. No automated publishing is enabled.
 
-## Implementation notes and remaining refinements
+## Automated evidence and gaps
 
-- The app currently uses one target organized by concern. Move pure models into packages and finish strict Swift 6 concurrency checking after the first macOS build.
-- Styling is currently separate for images and video. Add shared named presets, arbitrary background colors and configurable preview duration and placement.
-- The video editor supports one middle cut and one shared timed caption/zoom interval. Add multiple segments, export progress, a visual timeline, unsaved-change prompts and optional cursor tracking in later iterations.
-- Profile full-resolution image editing and history startup. Move interactive rendering off the UI thread and replace the startup index rebuild with incremental reconciliation if needed.
-- Add user-visible handling for unplayable partial recordings and abandoned empty capture directories. Storage cleanup currently requires explicit confirmation.
-- Add Japanese localization and original app artwork. Repository documentation and source remain English.
-- Run device checks only from reviewed revisions in an isolated environment. Set up a separate private automation repository for scheduled device testing. Keep the public workflow restricted to hosted runners.
+- Verify runs Release compilation, core, app and UI tests on macOS 15. The second job uses the current hosted macOS image for synthetic workloads and ad hoc packaging. Confirm the OS and Xcode versions in the run log. Run the full suite separately on the current release.
+- The synthetic workloads exercise 100 image renders, 10,000 history entries and two decoded demo exports. These measure processing and persistence independently of real capture hardware. Record timings before setting performance budgets.
+- Exercise interrupted-recording recovery in Settings and confirm unplayable originals remain accessible in Finder. Confirm cancellations leave no empty directories.
+
+## Follow-up work
+
+- Continue strict concurrency adoption at the app boundary. Profile full-resolution edits and history startup on target hardware.
+- Extend the single cut and shared caption/zoom interval to multiple segments. Evaluate cursor tracking and shared image/video style presets.
+- Complete localization and original app artwork. Keep repository documentation and source in English.
+- Run device checks only from reviewed revisions in a separate private automation repository. Keep the public workflow restricted to hosted runners.
