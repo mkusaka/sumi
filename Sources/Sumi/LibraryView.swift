@@ -32,6 +32,9 @@ struct LibraryView: View {
                 if let date = app.started {
                     Text(date, style: .timer).monospacedDigit()
                     Button("Stop Recording", action: app.stop).accessibilityIdentifier("stop-recording")
+                } else if app.session.phase != .idle {
+                    ProgressView().controlSize(.small)
+                    Text(app.session.phase == .finalizing ? "Saving recording…" : "Preparing capture…")
                 } else {
                     ForEach(CaptureMode.allCases, id: \.rawValue) { mode in
                         Button(mode.rawValue.capitalized) { app.capture(mode) }
@@ -47,7 +50,7 @@ struct LibraryView: View {
             }.padding()
             List(visible) { clip in
                 HStack(spacing: 14) {
-                    ClipThumbnail(clip: clip).id("\(clip.id)-\(app.revision)")
+                    ClipThumbnail(clip: clip).id("\(clip.id)-\(app.revisions[clip.id, default: 0])")
                         .contentShape(Rectangle()).onTapGesture(count: 2) { app.edit(clip) }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Open capture").accessibilityIdentifier("history-item")

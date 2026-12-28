@@ -1,3 +1,4 @@
+import SumiCore
 import ImageIO
 import AppKit
 import SwiftUI
@@ -18,13 +19,12 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     let previews = Previews()
     private var status: NSStatusItem!
     private var library: Library!
-    private var windows: [String: NSWindow] = [:]
-    private var busy = false
-    private var sharing = Set<String>()
-    private var recording: Clip?
-    @Published var started: Date?
+    let windows = WindowRegistry()
+    let sharing = ShareService()
+    @Published private(set) var session = CaptureSession<Clip>()
+    var started: Date? { session.started }
     @Published var clips: [Clip] = []
-    @Published var revision = 0
+    @Published var revisions: [String: Int] = [:]
     var fixture = false
     var defaults = UserDefaults.standard
 
@@ -59,8 +59,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         }
         Task {
             do {
-                busy = true
-                defer { busy = false }
+                defer { session.finish() }
                 let recovered = try await library.recoverPending()
                 if !recovered.isEmpty { clips = try library.list() }
             } catch { showError(error) }
@@ -70,8 +69,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         status.button?.action = #selector(openMenu)
         updateStatus()
         engine.onFailure = { [weak self] error in
-            self?.recording = nil
-            self?.started = nil
+            self?.session.finish()
             self?.updateStatus()
             self?.showError(error)
         }
@@ -96,7 +94,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if recording != nil || busy || !sharing.isEmpty {
+        if session.phase != .idle || !sharing.active.isEmpty {
             NSSound.beep()
             return .terminateCancel
         }
@@ -141,18 +139,16 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func capture(_ mode: CaptureMode, video: Bool = false) {
-        guard !busy, recording == nil else { return }
-        busy = true
+        guard session.begin(video: video) else { return }
         Task {
-            defer { busy = false }
+            defer { if session.phase != .recording { session.finish() } }
             do {
                 if video {
                     let clip = try library.create(video: true)
                     let pending = clip.folder.appendingPathComponent("pending.mp4")
                     try await engine.start(mode, url: pending, systemAudio: defaults.bool(forKey: "audio"),
                                            microphone: defaults.bool(forKey: "microphone"))
-                    recording = clip
-                    started = Date()
+                    session.didStart(clip)
                     updateStatus()
                 } else {
                     let image = try await engine.screenshot(mode)
@@ -163,10 +159,10 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func stop() {
-        guard !busy, let clip = recording else { return }
-        busy = true
+        guard let clip = session.requestStop() else { return }
+        updateStatus()
         Task {
-            defer { busy = false; recording = nil; started = nil; updateStatus() }
+            defer { session.finish(); updateStatus() }
             do {
                 try await engine.stop()
                 try FileManager.default.moveItem(at: clip.folder.appendingPathComponent("pending.mp4"), to: clip.source)
@@ -217,37 +213,25 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
 
     private func present(_ clip: Clip) async throws {
         try library.index(clip)
+        let file: URL
+        do {
+            file = try await clip.render()
+        } catch {
+            clips = try library.list()
+            throw error
+        }
         clips.insert(clip, at: 0)
-        let file = try await clip.render()
         previews.show(file: file, screen: engine.lastScreen, edit: { self.edit(clip) },
                       copy: { self.share(clip, copy: true) }, save: { self.share(clip, copy: false) })
     }
 
     func share(_ clip: Clip, copy: Bool) {
-        guard sharing.insert(clip.id).inserted else { return }
         Task {
-            defer { sharing.remove(clip.id) }
-            do {
-                let file = try await clip.render()
-                if copy {
-                    let board = NSPasteboard.general
-                    board.clearContents()
-                    if clip.video { board.writeObjects([file as NSURL]) }
-                    else { board.setData(try Data(contentsOf: file), forType: .png) }
-                } else {
-                    let panel = NSSavePanel()
-                    panel.allowedContentTypes = clip.video ? [.mpeg4Movie] : [.png]
-                    panel.nameFieldStringValue = file.lastPathComponent
-                    NSApp.activate()
-                    guard panel.runModal() == .OK, let url = panel.url else { return }
-                    guard !url.resolvingSymlinksInPath().path.hasPrefix(library.root.path + "/") else { throw CocoaError(.fileWriteNoPermission) }
-                    let fm = FileManager.default
-                    let temp = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
-                    defer { try? fm.removeItem(at: temp) }
-                    try fm.copyItem(at: file, to: temp)
-                    if fm.fileExists(atPath: url.path) { _ = try fm.replaceItemAt(url, withItemAt: temp) }
-                    else { try fm.moveItem(at: temp, to: url) }
-                }
+            do { try await sharing.share(clip, copy: copy) }
+            catch is CancellationError {
+                let alert = NSAlert()
+                alert.messageText = "The edits changed. Please export again."
+                alert.runModal()
             } catch { showError(error) }
         }
     }
@@ -262,7 +246,7 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func removeClips(_ selection: [Clip]) {
-        guard selection.allSatisfy({ windows[$0.id] == nil && !sharing.contains($0.id) }) else {
+        guard selection.allSatisfy({ !windows.contains($0.id) && !sharing.active.contains($0.id) }) else {
             let alert = NSAlert()
             alert.messageText = "Close the selected editors and wait for exports before removing captures."
             alert.runModal()
@@ -283,39 +267,16 @@ final class SumiApp: NSObject, NSApplicationDelegate, ObservableObject {
         NSAlert(error: error).runModal()
     }
 
-    func history() { show("History", "Sumi", 740, 520, LibraryView(app: self)) }
-    func settings() { show("Settings", "Settings", 540, 550, Preferences(app: self).defaultAppStorage(defaults)) }
+    func history() { windows.show("History", "Sumi", 740, 520, LibraryView(app: self)) }
+    func settings() { windows.show("Settings", "Settings", 540, 550, Preferences(app: self).defaultAppStorage(defaults)) }
 
     func edit(_ clip: Clip) {
         previews.hideAll()
-        let saved = { self.revision += 1 }
+        let saved = { self.revisions[clip.id, default: 0] += 1 }
         if clip.video {
-            show(clip.id, "Edit Recording", 980, 670, VideoEditor(source: clip.source, edits: clip.edits, onSave: saved))
+            windows.show(clip.id, "Edit Recording", 980, 670, VideoEditor(source: clip.source, edits: clip.edits, onSave: saved))
         } else {
-            show(clip.id, "Edit Screenshot", 980, 670, ImageEditor(source: clip.source, edits: clip.edits, onSave: saved))
-        }
-    }
-
-    private func show<V: View>(_ id: String, _ name: String, _ width: CGFloat, _ height: CGFloat, _ view: V) {
-        NSApp.activate()
-        if let existing = windows[id] { existing.makeKeyAndOrderFront(nil); return }
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-        window.title = name
-        window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
-        window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: width, height: height))
-        window.center()
-        windows[id] = window
-        NotificationCenter.default.addObserver(self, selector: #selector(windowClosed(_:)),
-                                               name: NSWindow.willCloseNotification, object: window)
-        window.makeKeyAndOrderFront(nil)
-    }
-
-    @objc private func windowClosed(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow else { return }
-        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
-        if let id = windows.first(where: { $0.value === window })?.key {
-            windows.removeValue(forKey: id)
+            windows.show(clip.id, "Edit Screenshot", 980, 670, ImageEditor(source: clip.source, edits: clip.edits, onSave: saved))
         }
     }
 }
