@@ -1,4 +1,5 @@
-.PHONY: bootstrap project build test e2e format format-check lint verify
+.PHONY: bootstrap project build test e2e format format-check lint public-check verify
+SWIFT_DIRS = Sources Tests DeviceTests
 XC = xcodebuild -project Sumi.xcodeproj -scheme Sumi -destination 'platform=macOS' -derivedDataPath .build -quiet
 bootstrap:
 	brew install xcodegen swiftformat swiftlint
@@ -7,14 +8,16 @@ project:
 build: project
 	$(XC) -configuration Release build
 test: project
-	$(XC) test -only-testing:SumiTests
+	$(XC) test -parallel-testing-enabled NO -only-testing:SumiTests
 e2e: project
-	$(XC) test -only-testing:SumiUITests
+	$(XC) test -parallel-testing-enabled NO -only-testing:SumiUITests
 format:
-	swiftformat Sources Tests
+	swiftformat $(SWIFT_DIRS)
 format-check:
-	swiftformat --lint Sources Tests
+	swiftformat $(SWIFT_DIRS) --lint
 lint:
-	swiftlint lint --strict Sources Tests
-verify: format-check lint build
-	$(XC) test
+	swiftlint lint --strict $(SWIFT_DIRS)
+public-check:
+	python3 Scripts/public-check.py
+verify: public-check format-check lint build
+	$(XC) test -parallel-testing-enabled NO

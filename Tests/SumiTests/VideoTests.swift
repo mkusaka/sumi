@@ -62,9 +62,9 @@ final class VideoTests: XCTestCase {
     }
 }
 
-extension VideoTests {
+enum VideoFixture {
     // Each second is a distinct solid color so that cuts can be verified by decoding the result.
-    private func syntheticMovie(at url: URL) async throws {
+    static func syntheticMovie(at url: URL) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -110,6 +110,9 @@ extension VideoTests {
         XCTAssertEqual(writer.status, .completed)
     }
 
+}
+
+extension VideoTests {
     func testExportRemovesGreenSecondAndPreservesOriginal() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -117,7 +120,7 @@ extension VideoTests {
         let source = directory.appendingPathComponent("fixture.mp4")
         let edits = directory.appendingPathComponent("edits.json")
         let output = directory.appendingPathComponent("render.mp4")
-        try await syntheticMovie(at: source)
+        try await VideoFixture.syntheticMovie(at: source)
         let original = try Data(contentsOf: source)
         var plan = VideoPlan(duration: 3)
         plan.removeMiddle = true
