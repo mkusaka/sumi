@@ -1,0 +1,22 @@
+include:
+  - project.yml
+name: Sumi
+targets:
+  SumiDeviceTests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [DeviceTests]
+    dependencies:
+      - target: Sumi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.SumiDeviceTests
+        TEST_TARGET_NAME: Sumi
+schemes:
+  SumiDevice:
+    build:
+      targets:
+        Sumi: all
+    test:
+      targets:
+        - SumiDeviceTests
