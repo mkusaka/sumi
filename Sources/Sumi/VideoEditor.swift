@@ -230,7 +230,9 @@ struct VideoEditor: View {
 
     @State private var duration = 0.0
     @State private var plan = VideoPlan(duration: 0)
-    @State private var player = AVPlayer()
+    @State private var player: AVPlayer?
+    @State private var poster: CGImage?
+    @State private var timelineItem: AVPlayerItem?
     @State private var message = ""
     @State private var previewIssue = ""
     @State private var exportTask: Task<Void, Never>?
@@ -238,9 +240,30 @@ struct VideoEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                VideoPlayer(player: player)
-                    .accessibilityIdentifier("video.preview")
-                    .frame(minWidth: 360, minHeight: 300)
+                ZStack {
+                    Color.black
+                    if let player {
+                        VideoPlayer(player: player)
+                    } else {
+                        if let poster {
+                            Image(decorative: poster, scale: 1).resizable().scaledToFit()
+                        }
+                        Button {
+                            guard let timelineItem else { return }
+                            let playback = AVPlayer(playerItem: timelineItem)
+                            player = playback
+                            playback.play()
+                        } label: {
+                            Image(systemName: "play.circle.fill").font(.system(size: 50))
+                                .foregroundStyle(.white).shadow(radius: 3)
+                        }
+                        .buttonStyle(.plain).accessibilityLabel("Play preview")
+                        .disabled(timelineItem == nil)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("video.preview")
+                .frame(minWidth: 360, minHeight: 300)
                 Divider()
                 inspector.frame(width: 300)
                     .disabled(duration == 0 || exportTask != nil)
@@ -267,11 +290,21 @@ struct VideoEditor: View {
                 try Task.checkCancellation()
                 let item = AVPlayerItem(asset: asset)
                 item.videoComposition = effects
-                let position = player.currentTime()
-                player.pause()
-                player.replaceCurrentItem(with: item)
-                if position.isNumeric, position < asset.duration {
-                    _ = await player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero)
+                timelineItem = item
+                if let player {
+                    let position = player.currentTime()
+                    player.pause()
+                    player.replaceCurrentItem(with: item)
+                    if position.isNumeric, position < asset.duration {
+                        _ = await player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero)
+                    }
+                } else {
+                    let generator = AVAssetImageGenerator(asset: asset)
+                    generator.videoComposition = effects
+                    generator.maximumSize = CGSize(width: 1280, height: 1280)
+                    let frame = try await generator.image(at: .zero)
+                    try Task.checkCancellation()
+                    poster = frame.image
                 }
                 previewIssue = ""
             } catch {
@@ -279,53 +312,56 @@ struct VideoEditor: View {
             }
         }
         .onDisappear {
-            player.pause()
+            player?.pause()
             exportTask?.cancel()
         }
     }
 
     private var inspector: some View {
-        Form {
-            Section("Trim · source seconds") {
-                control("In", $plan.start, 0 ... max(duration, 0.01))
-                control("Out", $plan.end, 0 ... max(duration, 0.01))
-                Toggle("Remove middle", isOn: $plan.removeMiddle)
-                    .toggleStyle(.checkbox)
-                    .accessibilityIdentifier("video.cut")
-                if plan.removeMiddle {
-                    control("From", $plan.cutIn, 0 ... duration)
-                    control("To", $plan.cutOut, 0 ... duration)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Section("Trim · source seconds") {
+                    control("In", $plan.start, 0 ... max(duration, 0.01))
+                    control("Out", $plan.end, 0 ... max(duration, 0.01))
+                    Toggle("Remove middle", isOn: $plan.removeMiddle)
+                        .toggleStyle(.checkbox)
+                        .accessibilityIdentifier("video.cut")
+                    if plan.removeMiddle {
+                        control("From", $plan.cutIn, 0 ... duration)
+                        control("To", $plan.cutOut, 0 ... duration)
+                    }
                 }
-            }
-            Section("Frame") {
-                Picker("Canvas", selection: $plan.aspect) {
-                    ForEach(VideoPlan.Aspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Section("Frame") {
+                    Picker("Canvas", selection: $plan.aspect) {
+                        ForEach(VideoPlan.Aspect.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    control("Crop sides", $plan.cropX, 0 ... 0.45)
+                    control("Crop ends", $plan.cropY, 0 ... 0.45)
+                    control("Padding", $plan.padding, 0 ... 0.25)
+                    control("Corners", $plan.radius, 0 ... 0.2)
+                    Toggle("Dark background", isOn: $plan.dark)
                 }
-                control("Crop sides", $plan.cropX, 0 ... 0.45)
-                control("Crop ends", $plan.cropY, 0 ... 0.45)
-                control("Padding", $plan.padding, 0 ... 0.25)
-                control("Corners", $plan.radius, 0 ... 0.2)
-                Toggle("Dark background", isOn: $plan.dark)
-            }
-            Section("Callout · source seconds") {
-                TextField("Caption", text: $plan.caption)
-                    .accessibilityIdentifier("video.caption")
-                control("Zoom", $plan.zoom, 1 ... 4)
-                if plan.zoom > 1 {
-                    control("Focus X", $plan.focusX, 0 ... 1)
-                    control("Focus Y", $plan.focusY, 0 ... 1)
+                Section("Callout · source seconds") {
+                    TextField("Caption", text: $plan.caption)
+                        .accessibilityIdentifier("video.caption")
+                    control("Zoom", $plan.zoom, 1 ... 4)
+                    if plan.zoom > 1 {
+                        control("Focus X", $plan.focusX, 0 ... 1)
+                        control("Focus Y", $plan.focusY, 0 ... 1)
+                    }
+                    if plan.zoom > 1 || !plan.caption.isEmpty {
+                        control("From", $plan.effectStart, 0 ... duration)
+                        control("To", $plan.effectEnd, 0 ... duration)
+                    }
                 }
-                if plan.zoom > 1 || !plan.caption.isEmpty {
-                    control("From", $plan.effectStart, 0 ... duration)
-                    control("To", $plan.effectEnd, 0 ... duration)
-                }
-            }
-        }.formStyle(.grouped)
+            }.padding()
+        }
     }
 
     private func control(_ label: String, _ value: Binding<Double>, _ limits: ClosedRange<Double>) -> some View {
         HStack {
-            Slider(value: value, in: limits.upperBound > limits.lowerBound ? limits : 0 ... 1) { Text(label) }
+            Text(label).font(.caption).frame(width: 65, alignment: .leading)
+            Slider(value: value, in: limits.upperBound > limits.lowerBound ? limits : 0 ... 1).accessibilityLabel(label)
             TextField(label, value: value, format: .number.precision(.fractionLength(0 ... 3)))
                 .labelsHidden()
                 .monospacedDigit()
