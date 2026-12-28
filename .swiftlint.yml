@@ -1,0 +1,8 @@
+only_rules:
+  - force_cast
+  - force_try
+  - duplicate_imports
+  - empty_count
+  - unused_optional_binding
+  - identical_operands
+  - trailing_whitespace

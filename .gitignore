@@ -60,3 +60,16 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Local build products and signing material
+Sumi.xcodeproj/
+DerivedData/
+*.xcresult
+*.p12
+*.mobileprovision
+*.provisionprofile
+.env*
+.DS_Store
+.swiftformat.cache
+*.dmg
+*.xcarchive/

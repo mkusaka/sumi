@@ -1,0 +1,2 @@
+--swiftversion 5.10
+--rules trailingSpace,consecutiveBlankLines,linebreakAtEndOfFile,spaceAroundOperators,spaceAroundBraces,spaceInsideParens

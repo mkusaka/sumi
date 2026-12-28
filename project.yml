@@ -1,0 +1,52 @@
+name: Sumi
+options:
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: 0.1.0
+targets:
+  Sumi:
+    type: application
+    platform: macOS
+    sources: [Sources/Sumi]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.Sumi
+        INFOPLIST_KEY_LSUIElement: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Record narration when you enable the microphone.
+        INFOPLIST_KEY_NSScreenCaptureUsageDescription: Capture selected windows, displays and regions locally.
+  SumiTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests/SumiTests]
+    dependencies:
+      - target: Sumi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.SumiTests
+  SumiUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [Tests/SumiUITests]
+    dependencies:
+      - target: Sumi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.mkusaka.SumiUITests
+        TEST_TARGET_NAME: Sumi
+schemes:
+  Sumi:
+    build:
+      targets:
+        Sumi: all
+    test:
+      gatherCoverageData: true
+      targets:
+        - SumiTests
+        - SumiUITests
