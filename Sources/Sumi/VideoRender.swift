@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import CoreImage
 
 enum VideoRender {
@@ -9,12 +10,14 @@ enum VideoRender {
     }
 
     static func composition(source: URL, plan: VideoPlan) async throws -> (AVComposition, AVVideoComposition) {
+        try Task.checkCancellation()
         let input = AVURLAsset(url: source)
         let duration = try await input.load(.duration)
         let ranges = try plan.ranges(duration: duration.seconds)
         let timeline = AVMutableComposition()
         var cursor = CMTime.zero
         for range in ranges {
+            try Task.checkCancellation()
             let start = CMTime(seconds: range.lowerBound, preferredTimescale: 60000)
             let end = range.upperBound == duration.seconds ? duration : CMTime(seconds: range.upperBound, preferredTimescale: 60000)
             let segment = CMTimeRange(start: start, end: end)
@@ -24,6 +27,7 @@ enum VideoRender {
         guard let track = try await timeline.loadTracks(withMediaType: .video).first else { throw VideoIssue.invalidFile }
         let size = try await track.load(.naturalSize)
         guard size.width > 0, size.height > 0 else { throw VideoIssue.invalidFile }
+        try Task.checkCancellation()
         let renderer = VideoFrame(plan: plan, size: size)
         let effects = try await AVMutableVideoComposition.videoComposition(with: timeline, applyingCIFiltersWithHandler: { request in
             let result = renderer.render(request.sourceImage, at: request.compositionTime.seconds)

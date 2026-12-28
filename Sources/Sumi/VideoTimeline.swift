@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreGraphics
 import SwiftUI
 
 /// The scrubber uses edited time. Colored bars show the corresponding source ranges.

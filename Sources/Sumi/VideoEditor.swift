@@ -41,6 +41,7 @@ struct VideoEditor: View {
         .task {
             do {
                 let length = try await VideoRender.duration(source)
+                try Task.checkCancellation()
                 plan = try VideoPlan.read(edits, duration: length)
                 savedPlan = plan
                 duration = length
@@ -49,11 +50,16 @@ struct VideoEditor: View {
             }
         }
         .onChange(of: plan) {
-            guard let savedPlan, savedPlan != plan else { return }
+            guard let savedPlan else { return }
+            guard savedPlan != plan else {
+                message = ""
+                return
+            }
             do {
                 try save()
                 message = "Saved automatically"
             } catch {
+                player?.pause()
                 message = "Not saved. " + error.localizedDescription
             }
         }
@@ -84,9 +90,12 @@ struct VideoEditor: View {
                     try Task.checkCancellation()
                     poster = frame.image
                 }
+                try Task.checkCancellation()
                 previewIssue = ""
             } catch {
-                if !Task.isCancelled { previewIssue = error.localizedDescription }
+                if !Task.isCancelled {
+                    previewIssue = savedPlan == plan ? error.localizedDescription : ""
+                }
             }
         }
         .onDisappear {

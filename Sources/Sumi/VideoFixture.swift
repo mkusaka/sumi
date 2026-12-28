@@ -1,5 +1,6 @@
 #if DEBUG
 import AVFoundation
+import CoreGraphics
 import CoreImage
 
 enum VideoFixture {
