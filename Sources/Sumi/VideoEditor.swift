@@ -325,7 +325,7 @@ struct VideoEditor: View {
 
     private func control(_ label: String, _ value: Binding<Double>, _ limits: ClosedRange<Double>) -> some View {
         HStack {
-            Slider(label, value: value, in: limits.upperBound > limits.lowerBound ? limits : 0 ... 1)
+            Slider(value: value, in: limits.upperBound > limits.lowerBound ? limits : 0 ... 1) { Text(label) }
             TextField(label, value: value, format: .number.precision(.fractionLength(0 ... 3)))
                 .labelsHidden()
                 .monospacedDigit()

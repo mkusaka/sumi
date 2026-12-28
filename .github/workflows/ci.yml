@@ -12,12 +12,16 @@ permissions:
 jobs:
   verify:
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: make bootstrap
-      - run: make verify
+      - name: Check public files
+        run: make public-check
+      - name: Install build tools
+        run: make bootstrap
+      - name: Check style, build Release and run unit and UI tests
+        run: make verify
