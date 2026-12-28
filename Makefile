@@ -19,9 +19,12 @@ lint:
 	swiftlint lint --strict $(SWIFT_DIRS)
 public-check:
 	python3 Scripts/public-check.py
-verify: public-check format-check lint build
+verify: public-check format-check lint build suites
+
+.PHONY: suites
+suites: project
 	rm -rf .build/Verify.xcresult
-	$(XC) test -parallel-testing-enabled NO -resultBundlePath .build/Verify.xcresult
+	$(filter-out -quiet,$(XC)) test -parallel-testing-enabled NO -resultBundlePath .build/Verify.xcresult
 	python3 Scripts/check-tests.py .build/Verify.xcresult
 
 .PHONY: e2e-device

@@ -23,5 +23,9 @@ jobs:
         run: make public-check
       - name: Install build tools
         run: make bootstrap
-      - name: Check style, build Release and run unit and UI tests
-        run: make verify
+      - name: Verify formatting and lint
+        run: make format-check lint
+      - name: Build release
+        run: make build
+      - name: Run unit, integration and UI tests
+        run: make suites
