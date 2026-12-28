@@ -271,7 +271,7 @@ struct VideoEditor: View {
                 player.pause()
                 player.replaceCurrentItem(with: item)
                 if position.isNumeric, position < asset.duration {
-                    player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero)
+                    _ = await player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero)
                 }
                 previewIssue = ""
             } catch {
