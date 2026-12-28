@@ -9,7 +9,7 @@ enum VideoRender {
         return seconds
     }
 
-    static func composition(source: URL, plan: VideoPlan) async throws -> (AVComposition, AVVideoComposition) {
+    static func composition(source: URL, plan: VideoPlan, exporting: Bool = false) async throws -> (AVComposition, AVVideoComposition) {
         try Task.checkCancellation()
         let input = AVURLAsset(url: source)
         let duration = try await input.load(.duration)
@@ -28,10 +28,10 @@ enum VideoRender {
         let size = try await track.load(.naturalSize)
         guard size.width > 0, size.height > 0 else { throw VideoIssue.invalidFile }
         try Task.checkCancellation()
-        let renderer = VideoFrame(plan: plan, size: size)
+        let renderer = VideoFrame(plan: plan, size: size, exporting: exporting)
         let effects = try await AVMutableVideoComposition.videoComposition(with: timeline, applyingCIFiltersWithHandler: { request in
             let result = renderer.render(request.sourceImage, at: request.compositionTime.seconds)
-            request.finish(with: result, context: nil)
+            request.finish(with: result, context: VideoFrame.context)
         })
         effects.renderSize = renderer.canvas.size
         effects.frameDuration = CMTime(value: 1, timescale: 30)
@@ -51,7 +51,7 @@ enum VideoRender {
         progress: (@MainActor @Sendable (Double) -> Void)? = nil
     ) async throws {
         guard destination.standardizedFileURL != source.standardizedFileURL else { throw VideoIssue.exportFailed }
-        let (timeline, effects) = try await composition(source: source, plan: plan)
+        let (timeline, effects) = try await composition(source: source, plan: plan, exporting: true)
         guard let session = AVAssetExportSession(asset: timeline, presetName: AVAssetExportPresetHighestQuality)
         else { throw VideoIssue.exportFailed }
         session.videoComposition = effects

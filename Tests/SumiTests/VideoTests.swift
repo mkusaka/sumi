@@ -143,3 +143,32 @@ extension VideoTests {
         }
     }
 }
+
+extension VideoTests {
+    func testExportBackdropMatchesPreviewAcrossFrames() {
+        var plan = VideoPlan(duration: 3)
+        plan.padding = 0.15
+        plan.radius = 0.1
+        plan.zoom = 2
+        plan.effectStart = 1
+        plan.effectEnd = 2
+        let size = CGSize(width: 320, height: 180)
+        let preview = VideoFrame(plan: plan, size: size)
+        let export = VideoFrame(plan: plan, size: size, exporting: true)
+        let context = CIContext()
+        func rgba(_ image: CIImage) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: 320 * 180 * 4)
+            context.render(image, toBitmap: &bytes, rowBytes: 320 * 4, bounds: export.canvas,
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return bytes
+        }
+        let red = CIImage(color: .red).cropped(to: export.canvas)
+        let blue = CIImage(color: .blue).cropped(to: export.canvas)
+        for (image, time) in [(red, 0.0), (blue, 1.5)] {
+            let expected = rgba(preview.render(image, at: time))
+            let actual = rgba(export.render(image, at: time))
+            let difference = zip(expected, actual).map { abs(Int($0.0) - Int($0.1)) }.max() ?? 0
+            XCTAssertLessThanOrEqual(difference, 3)
+        }
+    }
+}
