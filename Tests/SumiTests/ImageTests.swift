@@ -138,10 +138,10 @@ extension ImageTests {
         try ImageRender.prepareWindow(edits: edits)
         let (image, recipe) = try await worker.load(source, edits: edits)
         let preview = try await worker.preview(image, recipe: recipe)
-        XCTAssertEqual(preview.width, 1328)
+        XCTAssertEqual(preview.pixels.width, 1328)
         let output = root.appendingPathComponent("output.png")
-        try await worker.export(source: source, edits: edits, to: output)
-        XCTAssertEqual(try ImageRender.original(output).width, preview.width)
+        try await worker.export(source: source, edits: edits, to: output, preview: preview)
+        XCTAssertEqual(try ImageRender.original(output).width, preview.pixels.width)
     }
 }
 
@@ -150,5 +150,49 @@ extension ImageTests {
         let keys = ImageTool.allCases.map(\.key)
         XCTAssertEqual(keys.count, Set(keys).count)
         XCTAssertTrue(keys.allSatisfy { $0.count == 1 && $0.first?.isLetter == true })
+    }
+}
+
+extension ImageTests {
+    func testCachedPreviewCannotReplaceOutputAfterRedactionOrSourceChange() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try makeSource(in: root)
+        let other = try makeSource(in: root.appendingPathComponent("other"))
+        let edits = root.appendingPathComponent("edits.json")
+        let destination = root.appendingPathComponent("export.png")
+        let previous = Data([0, 1])
+        try previous.write(to: destination)
+        let worker = ImageWorker()
+        let (image, recipe) = try await worker.load(source, edits: edits)
+        let old = try await worker.preview(image, recipe: recipe)
+        XCTAssertThrowsError(try ImageRender.export(source: other, edits: edits, to: destination, preview: old))
+        let cover = ImageMark(tool: .cover, points: [.zero, CGPoint(x: 1, y: 1)])
+        let redacted = ImageRecipe(marks: [cover])
+        try redacted.save(edits)
+        XCTAssertThrowsError(try ImageRender.export(source: source, edits: edits, to: destination, preview: old))
+        XCTAssertEqual(try Data(contentsOf: destination), previous)
+        let current = try await worker.preview(image, recipe: redacted)
+        try await worker.export(source: source, edits: edits, to: destination, preview: current)
+        let pixels = NSBitmapImageRep(cgImage: try ImageRender.original(destination))
+        let sample = try XCTUnwrap(pixels.colorAt(x: 600, y: 400)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(sample.redComponent, 0, accuracy: 0.01)
+        XCTAssertEqual(sample.alphaComponent, 1, accuracy: 0.01)
+    }
+
+    func testTransparentPreviewStillFlattensForJPEG() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = try makeSource(in: root)
+        let edits = root.appendingPathComponent("edits.json")
+        let destination = root.appendingPathComponent("export.jpg")
+        try ImageRecipe(padding: 0.1).save(edits)
+        let worker = ImageWorker()
+        let (image, recipe) = try await worker.load(source, edits: edits)
+        let preview = try await worker.preview(image, recipe: recipe)
+        try await worker.export(source: source, edits: edits, to: destination, preview: preview)
+        let pixels = NSBitmapImageRep(cgImage: try ImageRender.original(destination))
+        let sample = try XCTUnwrap(pixels.colorAt(x: 10, y: 10)?.usingColorSpace(.sRGB))
+        XCTAssertEqual(sample.redComponent, 1, accuracy: 0.02)
     }
 }

@@ -6,8 +6,8 @@ struct ImageEditor: View {
     let edits: URL
     let onSave: () -> Void
 
-    @State private var original: CGImage?
-    @State private var preview: CGImage?
+    @State private var original: EditorImage?
+    @State private var preview: ImagePreview?
     @State private var recipe = ImageRecipe()
     @State private var past: [ImageRecipe] = []
     @State private var future: [ImageRecipe] = []
@@ -60,7 +60,7 @@ struct ImageEditor: View {
                     .font(.callout)
             }
             GeometryReader { proxy in
-                if let preview, let original {
+                if let preview = preview?.pixels, let original {
                     let scale = min(proxy.size.width / CGFloat(preview.width),
                                     proxy.size.height / CGFloat(preview.height))
                     let size = CGSize(width: CGFloat(preview.width) * scale,
@@ -81,7 +81,7 @@ struct ImageEditor: View {
                             drag = [event.startLocation, event.location]
                         }
                     }.onEnded { _ in
-                        commitDrag(original, scale: scale)
+                        commitDrag(original.pixels, scale: scale)
                         drag.removeAll()
                     })
                     .accessibilityElement(children: .ignore)
@@ -108,7 +108,7 @@ struct ImageEditor: View {
             if original != nil {
                 frameTools
             }
-            if let preview {
+            if let preview = preview?.pixels {
                 Text("\(String(preview.width)) × \(String(preview.height)) px")
                     .font(.caption.monospacedDigit())
                     .accessibilityIdentifier("image.dimensions")
@@ -345,10 +345,11 @@ struct ImageEditor: View {
         guard let preview else { return }
         let clipboard = NSPasteboard.general
         clipboard.clearContents()
-        clipboard.writeObjects([NSImage(cgImage: preview, size: .zero)])
+        clipboard.writeObjects([NSImage(cgImage: preview.pixels, size: .zero)])
     }
 
     private func export() {
+        guard let preview else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.nameFieldStringValue = "Sumi.png"
@@ -358,7 +359,7 @@ struct ImageEditor: View {
             defer { exporting = false }
             do {
                 try ExportPolicy.check(url, source: source)
-                try await worker.export(source: source, edits: edits, to: url)
+                try await worker.export(source: source, edits: edits, to: url, preview: preview)
                 message = nil
             } catch {
                 message = error.localizedDescription

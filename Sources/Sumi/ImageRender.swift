@@ -4,6 +4,18 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+struct EditorImage {
+    let pixels: CGImage
+    fileprivate let source: URL
+}
+
+/// Keep full-resolution pixels paired with their source and validated edit revision.
+struct ImagePreview {
+    let pixels: CGImage
+    fileprivate let source: URL
+    fileprivate let recipe: ImageRecipe
+}
+
 enum ImageRender {
     private static let filters = CIContext()
 
@@ -24,23 +36,46 @@ enum ImageRender {
         try compose(original(source), recipe: ImageRecipe.load(edits))
     }
 
-    static func export(source: URL, edits: URL, to destination: URL) throws {
+    static func export(source: URL, edits: URL, to destination: URL, preview: ImagePreview? = nil) throws {
         let target = destination.resolvingSymlinksInPath().standardizedFileURL
         guard target != source.resolvingSymlinksInPath().standardizedFileURL,
               target != edits.resolvingSymlinksInPath().standardizedFileURL else {
             throw CocoaError(.fileWriteNoPermission)
         }
         let jpeg = ["jpg", "jpeg"].contains(destination.pathExtension.lowercased())
-        let image = try compose(original(source), recipe: ImageRecipe.load(edits), flatten: jpeg)
-        let data = NSMutableData()
+        let recipe = try ImageRecipe.load(edits)
+        guard try EntryKind.read(source) == .file else { throw CocoaError(.fileReadNoPermission) }
+        let image: CGImage
+        if let preview {
+            guard preview.source == source, preview.recipe == recipe else { throw CocoaError(.fileReadUnknown) }
+            // JPEG needs a white base beneath transparent pixels, including rounded corners.
+            if jpeg, recipe.fill == .clear {
+                image = try compose(original(source), recipe: recipe, flatten: true)
+            } else {
+                image = preview.pixels
+            }
+        } else {
+            image = try compose(original(source), recipe: recipe, flatten: jpeg)
+        }
+        try Task.checkCancellation()
+        // Stream to a sibling file so large PNGs do not need a second encoded buffer in memory.
+        let manager = FileManager.default
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(".sumi-" + UUID().uuidString).appendingPathExtension(jpeg ? "jpg" : "png")
+        defer { try? manager.removeItem(at: temporary) }
         let type: UTType = jpeg ? .jpeg : .png
-        guard let writer = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else {
+        guard let writer = CGImageDestinationCreateWithURL(temporary as CFURL, type.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
         CGImageDestinationAddImage(writer, image, nil)
         guard CGImageDestinationFinalize(writer) else { throw CocoaError(.fileWriteUnknown) }
         try Task.checkCancellation()
-        try (data as Data).write(to: destination, options: .atomic)
+        guard try ImageRecipe.load(edits) == recipe else { throw CocoaError(.fileReadUnknown) }
+        switch try EntryKind.read(destination) {
+        case .file: _ = try manager.replaceItemAt(destination, withItemAt: temporary)
+        case .missing: try manager.moveItem(at: temporary, to: destination)
+        default: throw CocoaError(.fileWriteNoPermission)
+        }
     }
 
     static func geometry(_ image: CGImage, _ recipe: ImageRecipe) -> (crop: CGRect, pad: CGFloat) {
@@ -59,6 +94,7 @@ enum ImageRender {
 
     static func compose(_ image: CGImage, recipe: ImageRecipe, flatten: Bool = false) throws -> CGImage {
         try recipe.validate()
+        try Task.checkCancellation()
         let (crop, pad) = geometry(image, recipe)
         let frame = CGRect(x: pad, y: pad, width: crop.width, height: crop.height)
         let canvas = frame.insetBy(dx: -pad, dy: -pad)
@@ -98,6 +134,7 @@ enum ImageRender {
         context.clip()
         context.translateBy(x: pad - crop.minX, y: pad - crop.minY)
         let full = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        try Task.checkCancellation()
         let protected = try filterInput(image, marks: recipe.marks)
         draw(protected, in: full, on: context)
         // A filter must not spread covered pixels into neighboring visible areas.
@@ -109,6 +146,7 @@ enum ImageRender {
             try annotate(mark, source: image, context: context)
         }
         context.restoreGState()
+        try Task.checkCancellation()
         if recipe.shadow, pad > 0 { context.endTransparencyLayer() }
         guard let output = context.makeImage() else { throw CocoaError(.fileWriteUnknown) }
         return output
@@ -190,18 +228,19 @@ enum ImageRender {
 
 /// Serialize full-resolution work per editor. Discard cancelled requests before allocating the canvas.
 actor ImageWorker {
-    func load(_ source: URL, edits: URL) throws -> (CGImage, ImageRecipe) {
+    func load(_ source: URL, edits: URL) throws -> (EditorImage, ImageRecipe) {
         try Task.checkCancellation()
-        return try (ImageRender.original(source), ImageRecipe.load(edits))
+        return try (EditorImage(pixels: ImageRender.original(source), source: source), ImageRecipe.load(edits))
     }
 
-    func preview(_ image: CGImage, recipe: ImageRecipe) throws -> CGImage {
+    func preview(_ image: EditorImage, recipe: ImageRecipe) throws -> ImagePreview {
         try Task.checkCancellation()
-        return try ImageRender.compose(image, recipe: recipe)
+        let pixels = try ImageRender.compose(image.pixels, recipe: recipe)
+        return ImagePreview(pixels: pixels, source: image.source, recipe: recipe)
     }
 
-    func export(source: URL, edits: URL, to destination: URL) throws {
+    func export(source: URL, edits: URL, to destination: URL, preview: ImagePreview) throws {
         try Task.checkCancellation()
-        try ImageRender.export(source: source, edits: edits, to: destination)
+        try ImageRender.export(source: source, edits: edits, to: destination, preview: preview)
     }
 }

@@ -95,11 +95,22 @@ extension ImageBenchmarks {
             XCTAssertTrue(try Data(contentsOf: clip.output) == bytes)
         }
         try ImageRender.prepareWindow(edits: clip.edits)
+        let worker = ImageWorker()
+        let (source, recipe) = try await worker.load(clip.source, edits: clip.edits)
+        let preview = try await worker.preview(source, recipe: recipe)
+        var rendered = [Double](), reused = [Double]()
         for _ in 0 ..< 11 {
+            rendered.append(try await time {
+                try ImageRender.export(source: clip.source, edits: clip.edits, to: clip.output)
+            })
+            reused.append(try await time {
+                try await worker.export(source: clip.source, edits: clip.edits, to: clip.output, preview: preview)
+            })
             await loader.invalidate([folder])
             cold.append(try await time { _ = try await loader.read(clip) })
             warm.append(try await time { _ = try await loader.read(clip) })
         }
+        print(String(format: "Editor median ms: render %.3f, reuse %.3f", rendered.sorted()[5], reused.sorted()[5]))
         print(String(format: "Preview median ms: encode %.3f, copy %.3f, thumbnail cold %.3f, warm %.3f",
                      encoded.sorted()[5], copied.sorted()[5], cold.sorted()[5], warm.sorted()[5]))
     }

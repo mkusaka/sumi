@@ -40,7 +40,7 @@ enum Ink: String, Codable, CaseIterable {
 }
 
 // Points are normalized to the original image, with the origin at its top left.
-struct ImageMark: Codable {
+struct ImageMark: Codable, Equatable {
     var tool: ImageTool
     var points: [CGPoint]
     var ink: Ink = .red
@@ -52,7 +52,7 @@ struct ImageMark: Codable {
     }
 }
 
-struct ImageRecipe: Codable {
+struct ImageRecipe: Codable, Equatable {
     var version = 1
     var padding: CGFloat = 0
     var radius: CGFloat = 0
