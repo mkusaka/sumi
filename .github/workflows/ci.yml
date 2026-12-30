@@ -11,6 +11,8 @@ permissions:
   contents: read
 jobs:
   verify:
+    permissions:
+      contents: read
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -30,6 +32,8 @@ jobs:
       - name: Run unit, integration and UI tests
         run: make suites
   readiness:
+    permissions:
+      contents: read
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 30
